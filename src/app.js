@@ -201,9 +201,14 @@ function parseName(base){
 const displayName = s => s.artist ? s.artist+' - '+s.title : s.title;
 
 let pathIndex=new Map();  // lower-case full path on disk -> library key
+let songKeyIndex=new Map();
+let dupCache=null;           // Duplicates groups, rebuilt only when the library changes  // songKey (path without drive letter) -> library key
+/* Favorites, hidden copies, Recent and remembered key/speed are kept by the path without the drive letter,
+   because Windows can give a USB drive a different letter next time. */
+const songKey = full => String(full||'').toLowerCase().replace(/^[a-z]:/,'');
 let sppNames=null;        // Show Presenter's artist/title per full path, after an import
 function buildLibrary(){
-  library=new Map(); pathIndex=new Map();
+  library=new Map(); pathIndex=new Map(); songKeyIndex=new Map(); dupCache=null;
   for(const f of folders){
     const sep=(f.path||'').includes('\\')?'\\':'/', base=(f.path||'').replace(/[\\/]+$/,'');
     const groups=new Map();
@@ -214,11 +219,11 @@ function buildLibrary(){
     }
     const add=(key,type,parts)=>{
       const rel=key.slice(key.indexOf('|')+1), file=stripExt(rel.split('/').pop());
-      const full=(base+sep+rel.split('/').join(sep)).toLowerCase(); pathIndex.set(full,key);
+      const full=(base+sep+rel.split('/').join(sep)).toLowerCase(); pathIndex.set(full,key); songKeyIndex.set(songKey(full),key);
       let p=parseName(file); const ov=sppNames&&sppNames[full];
       if(ov && ov[1]) p={code:ov[2]||p.code, artist:ov[0], title:ov[1]};   // Show Presenter knew this song's artist/title
       const folder=f.name+(rel.includes('/')?' › '+rel.split('/').slice(0,-1).join(' › '):'');
-      library.set(key,{path:key,full,type,...parts,...p,name:displayName(p),folder,online:f.online,
+      library.set(key,{path:key,full,k:songKey(full),type,...parts,...p,name:displayName(p),folder,online:f.online,
         search:(p.artist+' '+p.title+' '+p.code+' '+rel).toLowerCase()});
     };
     for(const g of groups.values()){
@@ -327,35 +332,36 @@ $('nameOrder').onchange=e=>{ nameOrder=e.target.value; localStorage.setItem('kp.
 const typeLabel={zip:'MP3+G',mp3g:'MP3+G',video:'Video',audio:'Audio only'};
 /* Library views: All Songs, Favorites, Recently Sung, Duplicates. Favorites, hidden copies and the
    recently-sung list are kept by each song's full path on disk. */
-const loadSet = k => { try{ return new Set(JSON.parse(localStorage.getItem(k)||'[]')); }catch(e){ return new Set(); } };
+const loadSet = k => { try{ return new Set(JSON.parse(localStorage.getItem(k)||'[]').map(songKey)); }catch(e){ return new Set(); } };
 const favs=loadSet('kp.favs'), hidden=loadSet('kp.hidden');
 const saveSet = (k,s) => { try{ localStorage.setItem(k, JSON.stringify([...s])); }catch(e){} };
-let recent=[]; try{ recent=JSON.parse(localStorage.getItem('kp.recent')||'[]'); }catch(e){}
-function noteSung(full){ if(!full) return; recent=[{full,t:Date.now()}, ...recent.filter(r=>r.full!==full)].slice(0,200);
+let recent=[]; try{ recent=JSON.parse(localStorage.getItem('kp.recent')||'[]').map(r=>({k:songKey(r.k||r.full), t:r.t})); }catch(e){}
+function noteSung(s){ if(!s) return; const k=songKey(s.full); recent=[{k,t:Date.now()}, ...recent.filter(r=>r.k!==k)].slice(0,200);
   try{ localStorage.setItem('kp.recent', JSON.stringify(recent)); }catch(e){} if(libMode==='recent') doSearch(); }
 let libMode='all';
-const songByFull = full => { const k=pathIndex.get(full); return k ? library.get(k) : null; };
+const songByKey = k => { const lk=songKeyIndex.get(k); return lk ? library.get(lk) : null; };
 const dupKey = s => (s.artist+'|'+s.title).toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g,'').replace(/\b(karaoke|version|the)\b/g,'').replace(/[^a-z0-9|]/g,'');
 function dupGroups(){
+  if(dupCache) return dupCache;
   const g=new Map();
   for(const s of libList){ if(!s.title) continue; const k=dupKey(s); if(k.length<3) continue; (g.get(k)||g.set(k,[]).get(k)).push(s); }
-  return [...g.values()].filter(a=>a.length>1);
+  return dupCache=[...g.values()].filter(a=>a.length>1);
 }
 function setLibMode(m){ libMode=m; for(const [id,v] of [['viewAll','all'],['viewFav','fav'],['viewRecent','recent'],['viewDup','dup']]) $(id).classList.toggle('active',m===v); doSearch(); }
 $('viewAll').onclick=()=>setLibMode('all'); $('viewFav').onclick=()=>setLibMode('fav');
 $('viewRecent').onclick=()=>setLibMode('recent'); $('viewDup').onclick=()=>setLibMode('dup');
 const ago = t => { const d=(Date.now()-t)/86400000; return d<1 ? 'today' : d<2 ? 'yesterday' : Math.floor(d)+' days ago'; };
 function songRow(s, extra){
-  const r=document.createElement('div'); r.className='row'+(s.online?'':' missing')+(hidden.has(s.full)?' played':'');
-  const fav=favs.has(s.full);
-  r.innerHTML=`<button class="star${fav?' on':''}" title="${fav?'Take off Favorites':'Add to Favorites'}">${fav?'★':'☆'}</button><div class="name"><div class="t"></div><div class="folder"></div></div>${s.code?'<span class="tag code"></span>':''}<span class="tag">${typeLabel[s.type]}</span>${extra?'<button class="hide"></button>':''}<button class="pladd" title="Add to a saved playlist">📋+</button><button class="add">Add</button>`;
+  const k=s.k, r=document.createElement('div'); r.className='row'+(s.online?'':' missing')+(hidden.has(k)?' played':'');
+  const fav=favs.has(k);
+  r.innerHTML=`<button class="star${fav?' on':''}" title="${fav?'Take off Favorites':'Add to Favorites'}">${fav?'★':'☆'}</button><div class="name"><div class="t"></div><div class="folder"></div></div>${s.code?'<span class="tag code"></span>':''}<span class="tag">${typeLabel[s.type]}</span>${extra&&extra.dup?'<button class="hide"></button>':''}<button class="pladd" title="Add to a saved playlist">📋+</button><button class="add">Add</button>`;
   r.querySelector('.t').textContent=s.title; r.title=s.name+'\n'+s.folder;
   r.querySelector('.folder').textContent=(s.artist||'')+(s.artist?'  ·  ':'')+s.folder+(extra&&extra.note?'  ·  '+extra.note:'');
   if(s.code) r.querySelector('.code').textContent=s.code;
-  r.querySelector('button.star').onclick=()=>{ favs.has(s.full)?favs.delete(s.full):favs.add(s.full); saveSet('kp.favs',favs); doSearch(); };
-  if(extra){ const h=r.querySelector('button.hide'), isH=hidden.has(s.full);
+  r.querySelector('button.star').onclick=()=>{ favs.has(k)?favs.delete(k):favs.add(k); saveSet('kp.favs',favs); doSearch(); };
+  if(extra&&extra.dup){ const h=r.querySelector('button.hide'), isH=hidden.has(k);
     h.textContent=isH?'Show':'Hide'; h.title=isH?'Show this copy in searches again':'Hide this copy from searches (the file is not touched)';
-    h.onclick=()=>{ isH?hidden.delete(s.full):hidden.add(s.full); saveSet('kp.hidden',hidden); doSearch(); }; }
+    h.onclick=()=>{ isH?hidden.delete(k):hidden.add(k); saveSet('kp.hidden',hidden); doSearch(); }; }
   r.querySelector('button.add').onclick=()=>addToPlaylist(s);
   r.querySelector('button.pladd').onclick=()=>chooseSavedPlaylist(s);
   r.ondblclick=e=>{ if(e.target.tagName!=='BUTTON') addToPlaylist(s); };
@@ -372,12 +378,12 @@ function doSearch(){
   if(libMode==='dup'){
     for(const g of dupGroups()){ if(!g.some(match)) continue; n++; if(shown>=300) continue;
       const h=document.createElement('div'); h.className='grouphead'; h.textContent=g[0].name+'  —  '+g.length+' copies'; frag.appendChild(h);
-      for(const s of g){ frag.appendChild(songRow(s,{})); shown++; } }
+      for(const s of g){ frag.appendChild(songRow(s,{dup:true})); shown++; } }
     $('count').textContent=n.toLocaleString()+(n===1?' song':' songs')+' with more than one copy. Hide the copies you don’t want; files are never deleted.';
   } else {
-    const base = libMode==='recent' ? recent.map(r=>{ const s=songByFull(r.full); return s&&{s,note:'sung '+ago(r.t)}; }).filter(Boolean)
-               : libList.filter(s => libMode==='fav' ? favs.has(s.full) : !hidden.has(s.full)).map(s=>({s}));
-    for(const {s,note} of base){ if(!match(s)) continue; n++; if(shown<300){ const r=songRow(s); if(note) r.querySelector('.folder').textContent+='  ·  '+note; frag.appendChild(r); shown++; } }
+    const take = (s,note) => { if(!match(s)) return; n++; if(shown<300){ frag.appendChild(songRow(s, note&&{note})); shown++; } };
+    if(libMode==='recent'){ for(const r of recent){ const s=songByKey(r.k); if(s) take(s,'sung '+ago(r.t)); } }
+    else { const fav=libMode==='fav'; for(const s of libList){ if(fav ? favs.has(s.k) : !hidden.has(s.k)) take(s); } }
     const what = libMode==='fav' ? (n===1?' favorite':' favorites') : libMode==='recent' ? ' recently sung' : (n===1?' match':' matches');
     $('count').textContent = n.toLocaleString()+what+(n>300?' — showing first 300, type more to narrow it down':'');
   }
@@ -392,10 +398,11 @@ let currentId=null;
 const save=()=>{ try{ localStorage.setItem('kp.playlist', JSON.stringify(playlist)); }catch(e){} };
 const uid=()=>Math.random().toString(36).slice(2,10);
 /* Each song remembers the key and speed it was last sung in (by its full path on disk). */
-let songPrefs={}; try{ songPrefs=JSON.parse(localStorage.getItem('kp.songPrefs')||'{}'); }catch(e){}
-const prefOf = full => songPrefs[full] || {};
-function rememberSong(it){ if(!it.full) return; const p={}; if(it.key) p.key=it.key; if(it.tempo && it.tempo!==100) p.tempo=it.tempo;
-  if(Object.keys(p).length) songPrefs[it.full]=p; else delete songPrefs[it.full];
+let songPrefs={}; try{ for(const [k,v] of Object.entries(JSON.parse(localStorage.getItem('kp.songPrefs')||'{}'))) songPrefs[songKey(k)]=v; }catch(e){}
+const prefOf = full => songPrefs[songKey(full)] || {};
+function rememberSong(it){ const s=songOf(it), k=songKey(s?s.full:it.full); if(!k) return;
+  const p={}; if(it.key) p.key=it.key; if(it.tempo && it.tempo!==100) p.tempo=it.tempo;
+  if(Object.keys(p).length) songPrefs[k]=p; else delete songPrefs[k];
   try{ localStorage.setItem('kp.songPrefs', JSON.stringify(songPrefs)); }catch(e){} }
 const tonightItem = (s, key=0) => { const p=prefOf(s.full); return {id:uid(), path:s.path, full:s.full, name:s.name, key:key||p.key||0, tempo:p.tempo||100, played:false}; };
 function addToPlaylist(s, key=0){ playlist.push(tonightItem(s,key)); save(); renderPlaylist(); toast('Added: '+s.name,1500); }
@@ -433,7 +440,7 @@ let saved={lists:[]}, openListId=null, sppAvailable=false;
 const savePl=()=>window.api.plSave(saved).catch(e=>noteError('could not save playlists: '+e.message));
 /* Find the library song for a list entry: by its library key first, then by its full path on disk
    (survives a song folder being removed and added again). Used by tonight's list and saved playlists. */
-const songOf = it => (it.lib && library.get(it.lib)) || (it.path && library.get(it.path)) || (it.full && library.get(pathIndex.get(it.full.toLowerCase()))) || null;
+const songOf = it => (it.lib && library.get(it.lib)) || (it.path && library.get(it.path)) || (it.full && (library.get(pathIndex.get(it.full.toLowerCase())) || library.get(songKeyIndex.get(songKey(it.full))))) || null;
 const itemFromSong = (s, key=0) => ({ lib:s.path, full:s.full, artist:s.artist, title:s.title, disc:s.code, key });
 const itemName = it => { const s=songOf(it); return s ? s.name : (it.artist ? it.artist+' - '+it.title : it.title || it.full); };
 
@@ -595,7 +602,7 @@ async function playItem(it){
     cdg.load(cdgBytes);
     if(buf) engine.load(buf); else engine.unload();
     song={item:it, kind, videoAudio};
-    currentId=it.id; engine.semis = videoAudio==='element' ? 0 : it.key; engine.tempo = videoAudio==='element' ? 1 : (it.tempo||100)/100;
+    currentId=it.id; engine.semis = videoAudio==='element' ? 0 : it.key; engine.tempo = videoAudio==='element' ? 1 : (it.tempo||100)/100; video.playbackRate=engine.tempo;
     video.style.display = kind==='video' ? 'block':'none'; pCanvas.style.display = kind==='video' ? 'none':'block';
     $('np').textContent=it.name;
     $('btnPlay').disabled=false; $('btnStop').disabled=false;
@@ -615,7 +622,7 @@ function pos(){ return usesElement() ? video.currentTime : engine.position(); }
 function dur(){ return usesElement() ? (video.duration||0) : engine.duration; }
 function play(){ if(!song) return; engine.ensure();
   if(usesElement()) video.play(); else { engine.play(); if(song.kind==='video'){ video.currentTime=engine.position(); video.play().catch(()=>{}); } }
-  const it=current(); if(it && !it.played){ it.played=true; save(); renderPlaylist(); noteSung(it.full); }
+  const it=current(); if(it && !it.played){ it.played=true; save(); renderPlaylist(); noteSung(songOf(it)); }
   if(rec.active && rec.paused){ rec.paused=false; updateRecUI(); }          // resume after a pause
   else if(rec.armed && !rec.active && pos()<1) startRecording(song.item.name);  // songs are recorded from their start only
   recAudioStop();
@@ -850,7 +857,7 @@ async function discardTake(){ const t=lastTake; if(!t) return null; hideTake();
   if($('recView').style.display!=='none') showRecordings();
   return t; }
 $('takeKeep').onclick=hideTake;
-$('takeToss').onclick=()=>{ if(confirm('Throw away “'+lastTake.title+'”? (It goes to the Recycle Bin.)')) discardTake(); };
+$('takeToss').onclick=()=>{ if(lastTake && confirm('Throw away “'+lastTake.title+'”? (It goes to the Recycle Bin.)')) discardTake(); };
 $('takeAgain').onclick=async()=>{ const t=await discardTake(); if(!t||!t.item) return;
   if(!rec.armed){ rec.armed=true; localStorage.setItem('kp.rec','1'); updateRecUI(); }
   if(!playlist.includes(t.item)) return toast('That song is no longer on Tonight’s Playlist.');
@@ -1303,6 +1310,6 @@ $('guideToc').addEventListener('click', e=>{ const a=e.target.closest('a'); if(!
   document.getElementById(a.getAttribute('href').slice(1)).scrollIntoView({behavior:'smooth'}); });
 window.api.onOpenGuide && window.api.onOpenGuide(()=>openGuide());
 
-window.__kp={engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs};
+window.__kp={engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs,renderPlaylist};
 
 $('burnLevel').checked=localStorage.getItem('kp.burnLevel')!=='0'; $('burnLevel').onchange=e=>localStorage.setItem('kp.burnLevel', e.target.checked?'1':'0');

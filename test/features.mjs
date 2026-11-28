@@ -1,8 +1,12 @@
-// node test/features.mjs <library folder>   (Linux: xvfb-run). Folder needs "Quiet Ends" in DiscA and DiscB, plus "Long Tone".
+// node test/features.mjs   (Linux: xvfb-run). Builds its own library from test/fixtures + test/fixtures-trim (copied into DiscA and DiscB).
 // Checks: per-song key/speed memory, speed, favorites, recently sung, duplicates + hide, Keep/Redo of a CD track
 // (keeps its place), backup, CD volume leveling, and the toolbar fitting a 1536x864 screen.
 import { _electron as electron } from 'playwright-core'; import fs from 'fs'; import os from 'os'; import path from 'path';
-const lib = process.argv[2]; const results = []; const check = (name, ok, info) => { results.push(ok); console.log((ok?'PASS ':'FAIL ')+name+(info!==undefined?'  '+JSON.stringify(info):'')); };
+const lib = fs.mkdtempSync(path.join(os.tmpdir(),'kp-feat-lib-'));
+fs.copyFileSync('test/fixtures/Test Artist - Loose Song.mp3', path.join(lib,'Test Artist - Loose Song.mp3'));
+fs.copyFileSync('test/fixtures/Test Artist - Loose Song.cdg', path.join(lib,'Test Artist - Loose Song.cdg'));
+for (const d of ['DiscA','DiscB']) { fs.mkdirSync(path.join(lib,d)); for (const f of fs.readdirSync('test/fixtures-trim')) fs.copyFileSync(path.join('test/fixtures-trim',f), path.join(lib,d,f)); }
+const results = []; const check = (name, ok, info) => { results.push(ok); console.log((ok?'PASS ':'FAIL ')+name+(info!==undefined?'  '+JSON.stringify(info):'')); };
 const app = await electron.launch({ executablePath: (await import('electron')).default, args: ['--no-sandbox','--use-fake-device-for-media-stream','--user-data-dir='+fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),'.'] });
 const recDir = path.join(await app.evaluate(({app})=>app.getPath('documents')),'Karaoke Recordings');
 fs.rmSync(path.join(recDir,'Test CD'), {recursive:true, force:true});   // left over from an earlier run
@@ -20,7 +24,7 @@ const fits = await pg.evaluate(()=>{ const b=document.querySelector('.btns'); re
 check('controls fit a 1536-wide screen', fits);
 
 // --- key + speed memory
-await search('long tone'); await pg.click('#results .row button.add');
+await search('loose song'); await pg.click('#results .row button.add');
 await pg.click('#playlist .row:nth-child(1) button[title="Sing this song now"]'); await pg.waitForTimeout(800);
 await pg.click('#keyUp'); await pg.click('#keyUp'); await pg.click('#tempoUp'); await pg.click('#tempoUp');
 await pg.waitForTimeout(300);
@@ -28,15 +32,15 @@ const p0 = await pg.evaluate(()=>__kp.engine.position()); await pg.waitForTimeou
 check('speed 110% plays faster', Math.abs((p1-p0)/3 - 1.1) < 0.06, +((p1-p0)/3).toFixed(3));
 check('key/speed shown', (await pg.textContent('#keyVal'))==='+2' && (await pg.textContent('#tempoVal'))==='110%');
 await pg.click('#btnStop');
-await search('long tone'); await pg.click('#results .row button.add');
+await search('loose song'); await pg.click('#results .row button.add');
 const second = await pg.evaluate(()=>{ const p=__kp.playlist(); const it=p[p.length-1]; return {key:it.key, tempo:it.tempo}; });
 check('song remembers key +2 and speed 110%', second.key===2 && second.tempo===110, second);
 check('playlist shows key and speed tags', /Key \+2/.test(await pg.textContent('#playlist')) && /Speed 110%/.test(await pg.textContent('#playlist')));
 
 // --- favorites, recently sung
-await search('long tone'); await pg.click('#results .row button.star');
+await search('loose song'); await pg.click('#results .row button.star');
 await pg.click('#viewFav'); await search('');
-check('favorites view', /^1 favorite/.test(await count()) && /Long Tone/.test(await pg.textContent('#results')), await count());
+check('favorites view', /^1 favorite/.test(await count()) && /Loose Song/.test(await pg.textContent('#results')), await count());
 await pg.click('#viewRecent');
 check('recently sung view', /^1 recently sung/.test(await count()) && /sung today/.test(await pg.textContent('#results')), await count());
 // --- duplicates + hide
@@ -52,7 +56,7 @@ await pg.evaluate(async()=>{ await window.api.projCreate('Test CD'); __kp.recSta
 await pg.selectOption('#inDev',{index:1}); await pg.waitForTimeout(800);
 await pg.click('#btnClearAll').catch(()=>{}); pg.once('dialog', d=>d.accept());
 await pg.evaluate(()=>{ __kp.playlist().length=0; });
-for (const q of ['quiet ends','long tone']) { await search(q); await pg.click('#results .row button.add'); }
+for (const q of ['quiet ends','loose song']) { await search(q); await pg.click('#results .row button.add'); }
 await pg.click('#btnRec');
 await pg.click('#playlist .row:nth-child(1) button[title="Sing this song now"]'); await pg.waitForTimeout(12500);
 const take1 = await pg.textContent('#takeText');
@@ -64,7 +68,7 @@ await pg.evaluate(()=>{ const p=__kp.playlist(); __kp.showTake({project:'Test CD
 await pg.click('#takeAgain'); await pg.waitForTimeout(13000);
 const after = fs.readdirSync(path.join(recDir,'Test CD')).filter(n=>n.endsWith('.mp3')).sort();
 const newer = fs.statSync(path.join(recDir,'Test CD',after[0])).mtimeMs > fs.statSync(path.join(recDir,'Test CD',after[1])).mtimeMs;
-check('Sing It Again replaces track 1 in place', after.length===2 && /^01 - Quiet Ends/.test(after[0]) && /^02 - Long Tone/.test(after[1]) && newer, {before, after});
+check('Sing It Again replaces track 1 in place', after.length===2 && /^01 - Quiet Ends/.test(after[0]) && /^02 - Loose Song/.test(after[1]) && newer, {before, after});
 await pg.click('#btnRec');   // disarm
 
 // --- backup
