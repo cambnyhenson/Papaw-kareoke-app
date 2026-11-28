@@ -1191,16 +1191,26 @@ function fit(ctx, W, H, src, sw, sh, smooth){
   const s=Math.min(W/sw, H/sh), w=sw*s, h=sh*s;
   ctx.imageSmoothingEnabled=smooth; ctx.drawImage(src,(W-w)/2,(H-h)/2,w,h);
 }
-function drawScreen(canvas){
+/* TV picture: "Fit" keeps the original shape (black bars on a wide TV); "Stretch" fills the whole screen.
+   Stretched CD+G also leaves out the blank safety border every CD+G has, so the words come out bigger. */
+let tvStretch = localStorage.getItem('kp.tvStretch')!=='0';   // on unless turned off
+function tvStretchUI(){ $('btnStretch').classList.toggle('active',tvStretch);
+  $('btnStretch').textContent = tvStretch ? '↔ Stretched' : '↔ Stretch';
+  $('btnStretch').title = tvStretch ? 'The TV picture fills the whole screen. Click to keep the original shape instead.' : 'Fill the whole TV screen (no black bars on the sides)'; }
+$('btnStretch').onclick=()=>{ tvStretch=!tvStretch; localStorage.setItem('kp.tvStretch', tvStretch?'1':'0'); tvStretchUI(); if(tvCanvas) tvCanvas._drawn=null; };
+tvStretchUI();
+function drawScreen(canvas, stretch){
   const W=canvas.width, H=canvas.height;
   // what would be drawn; skip the redraw when it's the same as last time (videos change every frame)
   const n0=!song&&nextItem();
   const key = song&&song.kind==='video' ? 'v'+video.currentTime : song&&song.kind==='cdg' ? 'c'+cdg.version : song ? 's'+song.item.name : 'i'+(n0?n0.name:'');
-  if(canvas._drawn===key+W+'x'+H) return; canvas._drawn=key+W+'x'+H;
+  if(canvas._drawn===key+W+'x'+H) return; canvas._drawn=key+W+'x'+H;   // (Stretch clears _drawn when it changes)
   const c=canvas.getContext('2d');
   c.fillStyle='#000'; c.fillRect(0,0,W,H);
-  if(song && song.kind==='video' && video.videoWidth){ fit(c,W,H,video,video.videoWidth,video.videoHeight,true); return; }
-  if(song && song.kind==='cdg'){ fit(c,W,H,cdg.canvas,300,216,false); return; }
+  if(song && song.kind==='video' && video.videoWidth){
+    if(stretch){ c.imageSmoothingEnabled=true; c.drawImage(video,0,0,W,H); } else fit(c,W,H,video,video.videoWidth,video.videoHeight,true); return; }
+  if(song && song.kind==='cdg'){
+    if(stretch){ c.imageSmoothingEnabled=false; c.drawImage(cdg.canvas,6,12,288,192,0,0,W,H); } else fit(c,W,H,cdg.canvas,300,216,false); return; }
   c.textAlign='center'; c.fillStyle='#fff';
   if(song){ c.font=`600 ${H/12|0}px Segoe UI,sans-serif`; wrapText(c, song.item.name, W/2, H/2, W*0.9, H/10); return; }
   const n=nextItem();
@@ -1240,7 +1250,7 @@ function tick(){
   if(tv && !tv.closed && tvCanvas){
     const dpr=tv.devicePixelRatio||1, W=Math.round(tv.innerWidth*dpr), H=Math.round(tv.innerHeight*dpr);
     if(tvCanvas.width!==W||tvCanvas.height!==H){ tvCanvas.width=W; tvCanvas.height=H; }
-    drawScreen(tvCanvas);
+    drawScreen(tvCanvas, tvStretch);
   }
 }
 (function loop(){ tick(); requestAnimationFrame(loop); })();

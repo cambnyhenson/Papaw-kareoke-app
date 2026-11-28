@@ -164,3 +164,4 @@ button.backup.bad{border-color:var(--red);color:var(--red)}
   .key .val{font-size:20px}
   .preview{width:176px;height:99px}
 }
+#btnStretch.active{background:#111;color:#FFF;border-color:#111}
