@@ -570,10 +570,12 @@ function dur(){ return usesElement() ? (video.duration||0) : engine.duration; }
 function play(){ if(!song) return; engine.ensure();
   if(usesElement()) video.play(); else { engine.play(); if(song.kind==='video'){ video.currentTime=engine.position(); video.play().catch(()=>{}); } }
   const it=current(); if(it && !it.played){ it.played=true; save(); renderPlaylist(); }
-  if(rec.armed && !rec.active) startRecording(song.item.name);
+  if(rec.active && rec.paused){ rec.paused=false; updateRecUI(); }          // resume after a pause
+  else if(rec.armed && !rec.active && pos()<1) startRecording(song.item.name);  // songs are recorded from their start only
   recAudioStop();
   setText('btnPlay','❚❚'); }
-function pause(){ if(usesElement()) video.pause(); else { engine.pause(); if(song&&song.kind==='video') video.pause(); } setText('btnPlay','▶'); }
+function pause(){ if(usesElement()) video.pause(); else { engine.pause(); if(song&&song.kind==='video') video.pause(); } setText('btnPlay','▶');
+  if(rec.active){ rec.paused=true; updateRecUI(); } }   // no dead air in the recording while paused
 function stopSong(silent){
   stopRecording();
   engine.unload(); video.pause(); video.removeAttribute('src'); video.load();
@@ -690,7 +692,7 @@ async function openInput(){
   try{ rec.inLatency=rec.stream.getAudioTracks()[0].getSettings().latency||0; }catch(e){ rec.inLatency=0; }
   applyRecMix();
   rec.mute=ctx.createGain(); rec.mute.gain.value=0; rec.node.connect(rec.mute); rec.mute.connect(ctx.destination); // keeps it running, silent
-  rec.node.port.onmessage=e=>{ if(rec.active) rec.worker.postMessage({type:'data', l:e.data[0], r:e.data[1]}, [e.data[0].buffer, e.data[1].buffer]); };
+  rec.node.port.onmessage=e=>{ if(rec.active && !rec.paused) gateChunk(e.data[0], e.data[1]); };
   rec.stream.getAudioTracks()[0].onended=()=>{ toast('The recording input was disconnected.', 6000); closeInput(); };
 }
 function closeInput(){
@@ -702,19 +704,43 @@ function closeInput(){
   rec.stream=rec.src=rec.node=rec.analyser=rec.mute=rec.micGain=rec.musicGain=rec.musicDelay=rec.limiter=rec.mixAnalyser=null;
 }
 
+/* Silence trimming: nothing is kept until the music/voice actually starts (plus a short lead-in),
+   and silence at the very end is cut after a short tail. Quiet parts in the middle are never cut. */
+const GATE={ thresh:0.003 /* about -50 dB */, lead:0.5, tail:1.0 };
+function gateReset(){ rec.gate={ started:false, pre:[], preFrames:0, hold:[], holdFrames:0, sent:0 }; }
+function gateSend(l,r){ rec.gate.sent+=l.length; rec.worker.postMessage({type:'data', l, r}, [l.buffer, r.buffer]); }
+function gateChunk(l,r){
+  const g=rec.gate, sr=engine.ctx.sampleRate; let peak=0;
+  for(let i=0;i<l.length;i++){ const a=l[i]<0?-l[i]:l[i], b=r[i]<0?-r[i]:r[i]; if(a>peak) peak=a; if(b>peak) peak=b; }
+  const loud=peak>GATE.thresh;
+  if(!g.started){
+    if(!loud){ g.pre.push([l,r]); g.preFrames+=l.length; while(g.pre.length && g.preFrames-g.pre[0][0].length>GATE.lead*sr) g.preFrames-=g.pre.shift()[0].length; return; }
+    g.started=true; for(const [a,b] of g.pre) gateSend(a,b); g.pre=[]; g.preFrames=0;
+  }
+  if(loud){ for(const [a,b] of g.hold) gateSend(a,b); g.hold=[]; g.holdFrames=0; gateSend(l,r); }
+  else { g.hold.push([l,r]); g.holdFrames+=l.length; }   // held back until we know it isn't the end
+}
+function gateFinish(){   // keep a short natural tail, drop the rest of any silence at the end
+  const g=rec.gate, sr=engine.ctx?engine.ctx.sampleRate:48000; let kept=0;
+  for(const [a,b] of g.hold){ if(kept>=GATE.tail*sr) break; const n=a.length; gateSend(a,b); kept+=n; }   // (length read before sending: sending hands the data to the encoder)
+  g.hold=[]; return g.sent/sr;
+}
+const recSeconds=()=> rec.gate ? (rec.gate.sent+rec.gate.holdFrames)/(engine.ctx?engine.ctx.sampleRate:48000) : 0;
+
 function startRecording(title){
   if(!rec.node){ toast('Recording is on, but no input is picked. Choose the mixer under "Record from".', 7000); return false; }
   if(!rec.worker){ rec.worker=new Worker('mp3-worker.js'); rec.worker.onmessage=e=>finishSave(e.data);
     rec.worker.onerror=e=>{ noteError('recording worker: '+e.message); while(rec.pending.length) finishSave({error:e.message}); }; }
   rec.worker.postMessage({type:'start', sampleRate:engine.ctx.sampleRate});
   rec.node.port.postMessage('start');
+  gateReset(); rec.paused=false;
   rec.active=true; rec.started=performance.now(); rec.title=title; rec.songTitle=(song&&library.get(song.item.path)||{}).title||title;
   updateRecUI(); return true;
 }
 function stopRecording(){
   if(!rec.active) return Promise.resolve();
-  rec.active=false; if(rec.node) rec.node.port.postMessage('stop');
-  const secs=(performance.now()-rec.started)/1000;
+  rec.active=false; rec.paused=false; if(rec.node) rec.node.port.postMessage('stop');
+  const secs=gateFinish();   // seconds actually kept, after trimming silence
   // CD-project tracks are named by song title; loose ones by "Artist - Title - date". Takes under 3 s are thrown away.
   const job={title: recState.target ? rec.songTitle : rec.title, project:recState.target||null, keep:secs>=3};
   const done=new Promise(res=>{ job.done=res; });
@@ -736,20 +762,26 @@ async function finishSave(data){
   }catch(e){ noteError('could not save recording: '+(e.stack||e)); toast('Could not save the recording: '+e.message, 8000); }
   finally{ job.done(); }
 }
+/* REC button: off -> ARMED (blinking, waits for a song to start) -> RECORDING (solid red) */
 function updateRecUI(){
-  $('btnRec').classList.toggle('on', rec.armed);
-  $('btnRec').textContent = rec.armed ? '● REC ON' : '● REC';
+  const b=$('btnRec'), recording=rec.active&&!rec.paused, waiting=rec.armed&&!rec.active;
+  b.classList.toggle('armed', waiting || (rec.active&&rec.paused));
+  b.classList.toggle('recording', recording);
+  b.textContent = recording ? '● RECORDING' : rec.active ? '❚❚ REC PAUSED' : rec.armed ? '● REC ARMED' : '● REC';
+  b.title = rec.armed ? 'Click to turn recording off' : 'Click to arm: the next song is recorded from its start to its end';
   if(!rec.active) setText('recInfo','');
 }
 $('btnRec').onclick=()=>{
   rec.armed=!rec.armed; localStorage.setItem('kp.rec', rec.armed?'1':'0');
-  if(rec.armed && song && isPlaying() && !rec.active) startRecording(song.item.name);
-  if(!rec.armed) stopRecording();
+  if(rec.armed){
+    if(song && isPlaying() && pos()<1) startRecording(song.item.name);   // the song has only just started: catch it
+    else if(song && pos()>=1) toast('Armed. Recording starts when the next song starts.', 4000);
+  } else stopRecording();
   updateRecUI();
 };
 const meterBuf=new Float32Array(1024);
 function recTick(){
-  if(rec.active) setText('recInfo','● REC '+fmt((performance.now()-rec.started)/1000));
+  if(rec.active) setText('recInfo', (rec.paused?'❚❚ REC ':'● REC ')+fmt(recSeconds()));
   let peak=0;
   if(rec.analyser){ rec.analyser.getFloatTimeDomainData(meterBuf); for(let i=0;i<meterBuf.length;i++){ const v=Math.abs(meterBuf[i]); if(v>peak) peak=v; } }
   rec.level=Math.max(peak, rec.level*0.9); if(rec.level<0.002) rec.level=0;

@@ -80,7 +80,9 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;padding:12
 .vol{display:flex;align-items:center;gap:6px;margin-left:10px;padding-left:14px;border-left:1px solid var(--line)}
 label.chk{display:flex;align-items:center;gap:8px;margin-left:10px;cursor:pointer;font-weight:600}
 button.rec{color:var(--red);border-color:var(--red)}
-button.rec.on{background:var(--red);border-color:var(--red);color:#FFF}
+button.rec.recording{background:var(--red);border-color:var(--red);color:#FFF}
+button.rec.armed{animation:recblink 1s steps(1,end) infinite}
+@keyframes recblink{0%{background:var(--red);border-color:var(--red);color:#FFF}50%{background:#FFF;border-color:var(--red);color:var(--red)}}
 .meter{width:70px;height:12px;background:#FFF;border:1px solid #000;border-radius:3px;overflow:hidden}
 .meter div{height:100%;width:0;background:linear-gradient(90deg,var(--green) 0 70%,#C19C00 70% 88%,var(--red) 88%);background-size:70px 100%;background-repeat:no-repeat}
 
