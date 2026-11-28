@@ -652,10 +652,11 @@ function updateKeyUI(){
   const it=current(); const k=it?it.key:0, t=it?(it.tempo||100):100; const disabled=!song||usesElement();
   $('keyVal').textContent = k===0?'0':(k>0?'+':'')+k;
   $('keyUp').disabled=disabled||k>=6; $('keyDown').disabled=disabled||k<=-6;
-  $('keyUp').title=$('keyDown').title = usesElement() ? 'Key change isn’t available for this video file' : '';
+  const why = usesElement() ? ' isn’t available for this video file' : '';
+  $('keyUp').title = why ? 'Key change'+why : 'Raise the key'; $('keyDown').title = why ? 'Key change'+why : 'Lower the key';
   $('tempoVal').textContent=t+'%';
   $('tempoUp').disabled=disabled||t>=120; $('tempoDown').disabled=disabled||t<=80;
-  $('tempoUp').title=$('tempoDown').title = usesElement() ? 'Speed change isn’t available for this video file' : '';
+  $('tempoUp').title = why ? 'Speed change'+why : 'Faster (the key stays the same)'; $('tempoDown').title = why ? 'Speed change'+why : 'Slower (the key stays the same)';
 }
 // key and speed changes are remembered for that song, so it comes up the same way next time
 function changeKey(d){ const it=current(); if(!it||usesElement()) return; it.key=Math.max(-6,Math.min(6,it.key+d)); save(); rememberSong(it);
@@ -1122,13 +1123,15 @@ refreshProjects();
 /* Backup: every recording and project is copied to a second place (a USB stick or the big song drive),
    automatically after each take and every 10 minutes. Nothing is ever deleted from the backup. */
 const backup={ dir: localStorage.getItem('kp.backupDir')||'', running:false, again:false, last:+(localStorage.getItem('kp.backupAt')||0), status:'' };
-function backupLine(){
-  const L=$('backupLine'); L.style.color='';
-  if(!backup.dir){ L.textContent='Not set up yet. Your recordings are only on this computer.'; L.style.color='var(--red)'; $('btnBackup').textContent='💾 Set Up Backup'; $('btnBackupChange').style.display='none'; return; }
-  $('btnBackup').textContent='💾 Back Up Now'; $('btnBackupChange').style.display='';
-  if(backup.status==='missing'){ L.textContent='The backup drive ('+backup.dir+') isn’t plugged in. It will catch up when it is.'; L.style.color='var(--red)'; return; }
-  if(backup.status==='error'){ L.textContent='The last backup didn’t work. Click Back Up Now to try again.'; L.style.color='var(--red)'; return; }
-  L.textContent='Copied to '+backup.dir+(backup.last?' · last backup '+new Date(backup.last).toLocaleString([], {weekday:'short', hour:'numeric', minute:'2-digit'}):'');
+function backupLine(){   // the 💾 button shows the backup's state; its tooltip has the details
+  const B=$('btnBackup'), t=backup.last?new Date(backup.last).toLocaleString([], {weekday:'short', hour:'numeric', minute:'2-digit'}):'';
+  let text, tip, bad=false;
+  if(!backup.dir){ text='💾 Set Up Backup'; tip='Your recordings are only on this computer. Click to pick a USB stick or the big drive to keep a copy on.'; bad=true; }
+  else if(backup.status==='missing'){ text='💾 Backup drive not plugged in'; tip='Backup goes to '+backup.dir+'. Plug that drive in; it catches up by itself. Click to try now.'; bad=true; }
+  else if(backup.status==='error'){ text='💾 Backup didn’t work'; tip='Click to try again.'; bad=true; }
+  else { text='💾 Backed up'+(t?' '+t:''); tip='Copied to '+backup.dir+'. Click to back up right now.'; }
+  B.textContent=text; B.title=tip; B.classList.toggle('bad',bad);
+  $('btnBackupChange').style.display=backup.dir?'':'none';
 }
 async function runBackup(loud){
   if(!backup.dir) return;

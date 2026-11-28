@@ -50,7 +50,8 @@ button.star.on{color:#B8860B}
 button.sort{padding:2px 12px;font-size:15px;background:#FFF}
 button.sort.active{background:#111;color:#FFF;border-color:#111}
 
-.view{display:flex;flex-direction:column;flex:1;min-height:0}
+.view{display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto}
+.view>.list{min-height:150px}   /* short screens: the tools scroll away instead of squashing the list to nothing */
 .list{overflow:auto;flex:1;min-height:0}
 .row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line2)}
 .row:hover{background:var(--soft)}
@@ -81,7 +82,10 @@ footer{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;padding:12
 .times{display:flex;justify-content:space-between;font-size:15px;font-weight:600}
 .btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .key{display:flex;align-items:center;gap:6px;margin-left:10px;padding-left:14px;border-left:1px solid var(--line);font-weight:700}
-.key .val{min-width:70px;text-align:center;font-size:22px;font-weight:700}
+.key .val{min-width:44px;text-align:center;font-size:22px;font-weight:700}
+.key .val.tempo{min-width:64px}
+.key .keysep{width:1px;align-self:stretch;background:var(--line);margin:0 6px}
+button.mid{font-size:20px;padding:8px 12px;min-width:48px}
 .vol{display:flex;align-items:center;gap:6px;margin-left:10px;padding-left:14px;border-left:1px solid var(--line)}
 label.chk{display:flex;align-items:center;gap:8px;margin-left:10px;cursor:pointer;font-weight:600}
 button.rec{color:var(--red);border-color:var(--red)}
@@ -148,4 +152,15 @@ select{min-width:0;text-overflow:ellipsis}
 .takebar .sp{flex:1}
 .takebar.warn{border-color:var(--red);color:var(--red)}
 .takebar button{padding:4px 12px;font-size:15px;white-space:nowrap}
-.bkline{font-size:15px;min-width:0}
+button.backup.bad{border-color:var(--red);color:var(--red)}
+
+@media (max-width:1200px){ .preview{width:176px;height:99px} button.big{padding:10px 14px} }
+/* short screens (or zoomed in): tighter bottom bar so the song lists keep their room */
+@media (max-height:820px){
+  footer{padding:8px 12px;gap:10px}
+  .controls{gap:5px}
+  button.big{font-size:19px;padding:6px 14px;min-width:56px}
+  button.mid{font-size:18px;padding:5px 10px;min-width:42px}
+  .key .val{font-size:20px}
+  .preview{width:176px;height:99px}
+}

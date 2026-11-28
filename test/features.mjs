@@ -72,7 +72,8 @@ const bdir = fs.mkdtempSync(path.join(os.tmpdir(),'kp-backup-'));
 await pg.evaluate(d=>{ __kp.backup.dir=d; return __kp.runBackup(false); }, bdir);
 const bfiles = fs.readdirSync(path.join(bdir,'Butcher Karaoke Backup','Test CD')).filter(n=>n.endsWith('.mp3'));
 check('backup copies the project', bfiles.length===2, bfiles);
-const line = await pg.evaluate(()=>{ __kp.showRecordings(); return document.getElementById('backupLine').textContent; });
+const btxt = await pg.textContent('#btnBackup');
+check('backup button shows it ran', /Backed up/.test(btxt), btxt);
 
 // --- CD leveling: a quiet and a loud copy of the same take come out about equally loud
 const lv = await pg.evaluate(async()=>{

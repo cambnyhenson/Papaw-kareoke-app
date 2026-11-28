@@ -33,7 +33,7 @@
       <div id="libView" class="view">
       <div class="search">
         <input type="text" id="q" placeholder="Search by song or artist…" autocomplete="off">
-        <div class="searchbar views"><button class="sort active" id="viewAll">All Songs</button><button class="sort" id="viewFav">★ Favorites</button><button class="sort" id="viewRecent">🕘 Recently Sung</button><button class="sort" id="viewDup" title="Songs you have more than one copy of">Duplicates</button></div>
+        <div class="searchbar views"><button class="sort active" id="viewAll">All Songs</button><button class="sort" id="viewFav">★ Favorites</button><button class="sort" id="viewRecent" title="Songs sung lately, newest first">🕘 Recent</button><button class="sort" id="viewDup" title="Songs you have more than one copy of">Duplicates</button></div>
         <div class="searchbar"><div class="count" id="count"></div><span class="sp"></span>Sort:
           <button class="sort" id="sortArtist">Artist</button><button class="sort" id="sortTitle">Title</button></div>
       </div>
@@ -61,11 +61,8 @@
         </div>
         <div class="pltools">
           <label for="recTarget"><b>New recordings go to:</b></label>
-          <select id="recTarget"></select>
-        </div>
-        <div class="pltools">
-          <b>Backup:</b> <span class="bkline" id="backupLine"></span><span class="sp"></span>
-          <button id="btnBackup">💾 Back Up Now</button><button id="btnBackupChange" title="Pick a different place for the backup">Change</button>
+          <select id="recTarget"></select><span class="sp"></span>
+          <button id="btnBackup" class="backup">💾 Set Up Backup</button><button id="btnBackupChange" title="Pick a different place for the backup">Change</button>
         </div>
         <div class="list" id="recList"></div>
       </div>
@@ -100,15 +97,13 @@
         <button class="big" id="btnMix" title="Mic and music levels for the recording">🎚 Rec Mix</button>
         <div class="key">
           Key
-          <button class="big" id="keyDown">♭ −</button>
+          <button class="mid" id="keyDown" title="Lower the key">♭ −</button>
           <span class="val" id="keyVal">0</span>
-          <button class="big" id="keyUp">♯ +</button>
-        </div>
-        <div class="key" title="Song speed (the key stays the same)">
-          Speed
-          <button class="big" id="tempoDown">−</button>
-          <span class="val wide" id="tempoVal">100%</span>
-          <button class="big" id="tempoUp">+</button>
+          <button class="mid" id="keyUp" title="Raise the key">♯ +</button>
+          <span class="keysep"></span>Speed
+          <button class="mid" id="tempoDown" title="Slower (the key stays the same)">−</button>
+          <span class="val tempo" id="tempoVal">100%</span>
+          <button class="mid" id="tempoUp" title="Faster (the key stays the same)">+</button>
         </div>
         <div class="vol">🔊 <input type="range" id="vol" min="0" max="100" value="100"></div>
         <label class="chk"><input type="checkbox" id="auto"> Auto-play next song</label>
@@ -183,7 +178,7 @@
 <ul>
 <li>Type any part of the song name, the singer, or the disc number (like <i>SC8123</i>) in the search box on the left. More words narrow it down, for example <i>patsy crazy</i>.</li>
 <li><b>Sort: Artist / Title</b> changes the order of the list.</li>
-<li>The buttons above the list switch what it shows: <b>All Songs</b>, <b>★ Favorites</b> (click the <b>☆</b> next to any song to add it; click the <b>★</b> again to take it off), and <b>🕘 Recently Sung</b> (newest first). The search box works in each of them.</li>
+<li>The buttons above the list switch what it shows: <b>All Songs</b>, <b>★ Favorites</b> (click the <b>☆</b> next to any song to add it; click the <b>★</b> again to take it off), and <b>🕘 Recent</b> (songs sung lately, newest first). The search box works in each of them.</li>
 <li><b>Duplicates</b> lists songs there's more than one copy of, for example the same song from two different discs. Listen to them and click <b>Hide</b> on the copies you don't want, so searches only show the good one. Hiding never deletes the file, and <b>Show</b> brings it back.</li>
 <li><b>Add</b> (or double-clicking the song) puts it on <b>Tonight's Playlist</b> on the right. <b>📋+</b> adds it to a saved playlist instead (see Saved playlists).</li>
 </ul></section>
@@ -274,7 +269,7 @@
 <li>In the <b>Recordings</b> tab, click <b>💾 Set Up Backup</b>.</li>
 <li>Pick the big song drive or a USB stick. The app makes a folder there called <b>Butcher Karaoke Backup</b> and copies everything into it.</li>
 </ol>
-<p>After that it's automatic: every new recording is copied after it's saved, and the app checks every 10 minutes. The line next to <b>Backup:</b> says when it last ran. If it turns red, the backup drive isn't plugged in; it catches up when it is. <b>💾 Back Up Now</b> runs it right away, and <b>Change</b> picks a different place.</p>
+<p>After that it's automatic: every new recording is copied after it's saved, and the app checks every 10 minutes. The button then says when it last ran, like <b>💾 Backed up Sat 3:41 PM</b>; clicking it backs up right away, and <b>Change</b> picks a different place. If the button turns <b>red</b>, the backup drive isn't plugged in; it catches up by itself when it is.</p>
 <p>Nothing is ever deleted from the backup, so a recording thrown away by mistake can still be found there.</p></section>
 
 <section id="g-problems"><h4>If something goes wrong</h4>
