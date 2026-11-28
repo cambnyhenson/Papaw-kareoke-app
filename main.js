@@ -165,6 +165,11 @@ ipcMain.handle('rec-show', (_e, project, name) => recs.show(project || null, nam
 ipcMain.handle('rec-folder', (_e, project) => recs.openFolder(project || null));
 ipcMain.handle('rec-rename', (_e, project, name, title) => recLog(`renamed ${name} -> ${title}`, recs.rename(project || null, name, title)));
 ipcMain.handle('rec-move', (_e, project, name, to) => recLog(`moved ${name} -> ${to || '(no project)'}`, recs.move(project || null, name, to || null)));
+ipcMain.handle('backup-pick', async () => {
+  const res = await dialog.showOpenDialog(win, { title: 'Pick where to keep a backup of the recordings (a USB stick or the big drive)', properties: ['openDirectory', 'createDirectory'] });
+  return res.canceled ? null : res.filePaths[0];
+});
+ipcMain.handle('backup-run', async (_e, dest) => { const r = await recs.backup(dest); if (r.copied) log('info', 'backup: copied', r.copied, 'of', r.total, 'files to', r.folder); return r; });
 ipcMain.handle('rec-reorder', (_e, project, order) => recs.reorder(project, order));
 ipcMain.handle('proj-create', (_e, name) => recLog('project created ' + name, recs.projectCreate(name)));
 ipcMain.handle('proj-rename', (_e, from, to) => recLog(`project renamed ${from} -> ${to}`, recs.projectRename(from, to)));

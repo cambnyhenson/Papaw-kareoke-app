@@ -41,6 +41,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;pad
 .count{font-size:15px;margin-top:6px}
 .searchbar{display:flex;align-items:center;gap:6px;font-size:15px;margin-top:6px}
 .searchbar .count{margin:0}
+.searchbar.views{gap:4px;flex-wrap:wrap}
+.searchbar.views button.sort{font-weight:700}
+button.star{font-size:20px;padding:0 8px;background:#FFF;border-color:#FFF;color:#000}
+button.star.on{color:#B8860B}
+.grouphead{padding:8px 10px 4px;font-weight:700;border-top:2px solid #000;margin-top:4px}
 .searchbar .sp{flex:1}
 button.sort{padding:2px 12px;font-size:15px;background:#FFF}
 button.sort.active{background:#111;color:#FFF;border-color:#111}
@@ -137,3 +142,10 @@ select{min-width:0;text-overflow:ellipsis}
 .burnstatus{font-size:20px;font-weight:700;margin:6px 0}
 .bigbar{height:22px;border:2px solid #000;border-radius:6px;overflow:hidden;background:#FFF}
 .bigbar div{height:100%;width:0;background:#111;transition:width .4s}
+
+.takebar{display:flex;align-items:center;gap:8px;padding:6px 10px;border:2px solid var(--green);border-radius:6px;font-weight:700;font-size:16px;min-width:0}
+.takebar #takeText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.takebar .sp{flex:1}
+.takebar.warn{border-color:var(--red);color:var(--red)}
+.takebar button{padding:4px 12px;font-size:15px;white-space:nowrap}
+.bkline{font-size:15px;min-width:0}

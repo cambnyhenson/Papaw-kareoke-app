@@ -20,7 +20,7 @@ function busy(on, text='Loading…'){ $('busy').textContent=text; $('busy').styl
    Plays through the normal Windows sound path (shared mode). Windows converts
    to whatever sample rate the mixer runs at, so 44.1k vs 48k never matters. */
 class Engine {
-  constructor(){ this.ctx=null; this.pre=null; this.gain=null; this.buffer=null; this.semis=0; this.playing=false;
+  constructor(){ this.ctx=null; this.pre=null; this.gain=null; this.buffer=null; this.semis=0; this.tempo=1; this.playing=false;
     this.offset=0; this.node=null; this.shifter=null; this.gen=0; this.onended=null; this.volume=1; }
   ensure(){
     if(!this.ctx){
@@ -43,7 +43,7 @@ class Engine {
     if(!this.playing) return this.offset;
     const now=this.ctx.currentTime;
     if(this.node) return Math.min(this.duration, this.offset + (now - this.startedAt));
-    if(this.shifter){ const s=this.sh; return Math.max(0, Math.min(this.duration, s.pos + (now - s.at) - s.lat)); }
+    if(this.shifter){ const s=this.sh; return Math.max(0, Math.min(this.duration, s.pos + ((now - s.at) - s.lat)*this.tempo)); }
     return this.offset;
   }
   play(){ if(!this.buffer||this.playing) return; this.ensure(); if(this.offset>=this.duration-0.05) this.offset=0;
@@ -52,18 +52,19 @@ class Engine {
   seek(t){ t=Math.max(0,Math.min(this.duration-0.05,t)); const was=this.playing; if(was) this.stopNodes();
     this.offset=t; if(was) this.startNodes(t); }
   setKey(s){ const pos=this.position(); this.semis=s; if(this.playing){ this.stopNodes(); this.offset=pos; this.startNodes(pos); } }
+  setTempo(t){ const pos=this.position(); this.tempo=t; if(this.playing){ this.stopNodes(); this.offset=pos; this.startNodes(pos); } }
   finish(gen){ if(gen!==this.gen || !this.playing) return; this.stopNodes(); this.playing=false; this.offset=this.duration; this.onended && this.onended(); }
   startNodes(off){
     const ctx=this.ctx, gen=++this.gen;
-    if(this.semis===0){
-      // untouched original audio when no key change
+    if(this.semis===0 && this.tempo===1){
+      // untouched original audio when no key or speed change
       const n=ctx.createBufferSource(); n.buffer=this.buffer; n.connect(this.pre);
       n.onended=()=>this.finish(gen);
       this.startedAt=ctx.currentTime; n.start(0, off); this.node=n;
     } else {
       let done=false;
       const sh=new PitchShifter(ctx, this.buffer, 4096, ()=>{ if(done) return; done=true; setTimeout(()=>this.finish(gen),0); });
-      sh.pitchSemitones=this.semis;
+      sh.pitchSemitones=this.semis; sh.tempo=this.tempo;
       sh.percentagePlayed = off/this.duration;
       const lat = 4096/ctx.sampleRate;
       this.sh={pos:off, at:ctx.currentTime+lat, lat:0};
@@ -324,25 +325,64 @@ $('nameOrder').onchange=e=>{ nameOrder=e.target.value; localStorage.setItem('kp.
 
 /* ================= SEARCH ================= */
 const typeLabel={zip:'MP3+G',mp3g:'MP3+G',video:'Video',audio:'Audio only'};
+/* Library views: All Songs, Favorites, Recently Sung, Duplicates. Favorites, hidden copies and the
+   recently-sung list are kept by each song's full path on disk. */
+const loadSet = k => { try{ return new Set(JSON.parse(localStorage.getItem(k)||'[]')); }catch(e){ return new Set(); } };
+const favs=loadSet('kp.favs'), hidden=loadSet('kp.hidden');
+const saveSet = (k,s) => { try{ localStorage.setItem(k, JSON.stringify([...s])); }catch(e){} };
+let recent=[]; try{ recent=JSON.parse(localStorage.getItem('kp.recent')||'[]'); }catch(e){}
+function noteSung(full){ if(!full) return; recent=[{full,t:Date.now()}, ...recent.filter(r=>r.full!==full)].slice(0,200);
+  try{ localStorage.setItem('kp.recent', JSON.stringify(recent)); }catch(e){} if(libMode==='recent') doSearch(); }
+let libMode='all';
+const songByFull = full => { const k=pathIndex.get(full); return k ? library.get(k) : null; };
+const dupKey = s => (s.artist+'|'+s.title).toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g,'').replace(/\b(karaoke|version|the)\b/g,'').replace(/[^a-z0-9|]/g,'');
+function dupGroups(){
+  const g=new Map();
+  for(const s of libList){ if(!s.title) continue; const k=dupKey(s); if(k.length<3) continue; (g.get(k)||g.set(k,[]).get(k)).push(s); }
+  return [...g.values()].filter(a=>a.length>1);
+}
+function setLibMode(m){ libMode=m; for(const [id,v] of [['viewAll','all'],['viewFav','fav'],['viewRecent','recent'],['viewDup','dup']]) $(id).classList.toggle('active',m===v); doSearch(); }
+$('viewAll').onclick=()=>setLibMode('all'); $('viewFav').onclick=()=>setLibMode('fav');
+$('viewRecent').onclick=()=>setLibMode('recent'); $('viewDup').onclick=()=>setLibMode('dup');
+const ago = t => { const d=(Date.now()-t)/86400000; return d<1 ? 'today' : d<2 ? 'yesterday' : Math.floor(d)+' days ago'; };
+function songRow(s, extra){
+  const r=document.createElement('div'); r.className='row'+(s.online?'':' missing')+(hidden.has(s.full)?' played':'');
+  const fav=favs.has(s.full);
+  r.innerHTML=`<button class="star${fav?' on':''}" title="${fav?'Take off Favorites':'Add to Favorites'}">${fav?'★':'☆'}</button><div class="name"><div class="t"></div><div class="folder"></div></div>${s.code?'<span class="tag code"></span>':''}<span class="tag">${typeLabel[s.type]}</span>${extra?'<button class="hide"></button>':''}<button class="pladd" title="Add to a saved playlist">📋+</button><button class="add">Add</button>`;
+  r.querySelector('.t').textContent=s.title; r.title=s.name+'\n'+s.folder;
+  r.querySelector('.folder').textContent=(s.artist||'')+(s.artist?'  ·  ':'')+s.folder+(extra&&extra.note?'  ·  '+extra.note:'');
+  if(s.code) r.querySelector('.code').textContent=s.code;
+  r.querySelector('button.star').onclick=()=>{ favs.has(s.full)?favs.delete(s.full):favs.add(s.full); saveSet('kp.favs',favs); doSearch(); };
+  if(extra){ const h=r.querySelector('button.hide'), isH=hidden.has(s.full);
+    h.textContent=isH?'Show':'Hide'; h.title=isH?'Show this copy in searches again':'Hide this copy from searches (the file is not touched)';
+    h.onclick=()=>{ isH?hidden.delete(s.full):hidden.add(s.full); saveSet('kp.hidden',hidden); doSearch(); }; }
+  r.querySelector('button.add').onclick=()=>addToPlaylist(s);
+  r.querySelector('button.pladd').onclick=()=>chooseSavedPlaylist(s);
+  r.ondblclick=e=>{ if(e.target.tagName!=='BUTTON') addToPlaylist(s); };
+  return r;
+}
 function doSearch(){
   const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const res=[]; let n=0;
-  for(const s of libList){ if(words.every(w=>s.search.includes(w))){ n++; if(res.length<300) res.push(s); } }
-  $('count').textContent = libList.length ? (n.toLocaleString()+' match'+(n===1?'':'es')+(n>300?' — showing first 300, type more to narrow it down':'')) : '';
-  if(!libList.length) return;
-  const box=$('results'); box.innerHTML='';
-  if(!res.length){ box.innerHTML='<div class="empty">No songs match that search</div>'; return; }
-  for(const s of res){
-    const r=document.createElement('div'); r.className='row'+(s.online?'':' missing');
-    r.innerHTML=`<div class="name"><div class="t"></div><div class="folder"></div></div>${s.code?'<span class="tag code"></span>':''}<span class="tag">${typeLabel[s.type]}</span><button class="pladd" title="Add to a saved playlist">📋+</button><button class="add">Add</button>`;
-    r.querySelector('.t').textContent=s.title; r.title=s.name+'\n'+s.folder;
-    r.querySelector('.folder').textContent=(s.artist||'')+(s.artist?'  ·  ':'')+s.folder;
-    if(s.code) r.querySelector('.code').textContent=s.code;
-    r.querySelector('button.add').onclick=()=>addToPlaylist(s);
-    r.querySelector('button.pladd').onclick=()=>chooseSavedPlaylist(s);
-    r.ondblclick=e=>{ if(e.target.tagName!=='BUTTON') addToPlaylist(s); };
-    box.appendChild(r);
+  const match = s => words.every(w=>s.search.includes(w));
+  const box=$('results');
+  if(!libList.length){ $('count').textContent=''; return; }
+  box.innerHTML=''; const frag=document.createDocumentFragment(); let n=0, shown=0;
+  const empty={all:'No songs match that search', fav:'No favorites yet.<br>Click the ☆ next to a song to add it here.',
+    recent:'No songs sung yet.<br>Songs show up here after they are played.', dup:'No duplicate songs found.'};
+  if(libMode==='dup'){
+    for(const g of dupGroups()){ if(!g.some(match)) continue; n++; if(shown>=300) continue;
+      const h=document.createElement('div'); h.className='grouphead'; h.textContent=g[0].name+'  —  '+g.length+' copies'; frag.appendChild(h);
+      for(const s of g){ frag.appendChild(songRow(s,{})); shown++; } }
+    $('count').textContent=n.toLocaleString()+(n===1?' song':' songs')+' with more than one copy. Hide the copies you don’t want; files are never deleted.';
+  } else {
+    const base = libMode==='recent' ? recent.map(r=>{ const s=songByFull(r.full); return s&&{s,note:'sung '+ago(r.t)}; }).filter(Boolean)
+               : libList.filter(s => libMode==='fav' ? favs.has(s.full) : !hidden.has(s.full)).map(s=>({s}));
+    for(const {s,note} of base){ if(!match(s)) continue; n++; if(shown<300){ const r=songRow(s); if(note) r.querySelector('.folder').textContent+='  ·  '+note; frag.appendChild(r); shown++; } }
+    const what = libMode==='fav' ? (n===1?' favorite':' favorites') : libMode==='recent' ? ' recently sung' : (n===1?' match':' matches');
+    $('count').textContent = n.toLocaleString()+what+(n>300?' — showing first 300, type more to narrow it down':'');
   }
+  if(!n) box.innerHTML='<div class="empty">'+(words.length&&libMode!=='all'?'Nothing here matches that search':empty[libMode])+'</div>';
+  else box.appendChild(frag);
 }
 let st; $('q').oninput=()=>{ clearTimeout(st); st=setTimeout(doSearch,150); };
 
@@ -351,7 +391,13 @@ let playlist=[]; try{ playlist=JSON.parse(localStorage.getItem('kp.playlist')||'
 let currentId=null;
 const save=()=>{ try{ localStorage.setItem('kp.playlist', JSON.stringify(playlist)); }catch(e){} };
 const uid=()=>Math.random().toString(36).slice(2,10);
-const tonightItem = (s, key=0) => ({id:uid(), path:s.path, full:s.full, name:s.name, key, played:false});
+/* Each song remembers the key and speed it was last sung in (by its full path on disk). */
+let songPrefs={}; try{ songPrefs=JSON.parse(localStorage.getItem('kp.songPrefs')||'{}'); }catch(e){}
+const prefOf = full => songPrefs[full] || {};
+function rememberSong(it){ if(!it.full) return; const p={}; if(it.key) p.key=it.key; if(it.tempo && it.tempo!==100) p.tempo=it.tempo;
+  if(Object.keys(p).length) songPrefs[it.full]=p; else delete songPrefs[it.full];
+  try{ localStorage.setItem('kp.songPrefs', JSON.stringify(songPrefs)); }catch(e){} }
+const tonightItem = (s, key=0) => { const p=prefOf(s.full); return {id:uid(), path:s.path, full:s.full, name:s.name, key:key||p.key||0, tempo:p.tempo||100, played:false}; };
 function addToPlaylist(s, key=0){ playlist.push(tonightItem(s,key)); save(); renderPlaylist(); toast('Added: '+s.name,1500); }
 const keyText = k => k===0 ? 'Original key' : (k>0?'+':'')+k;
 function renderPlaylist(){
@@ -364,7 +410,7 @@ function renderPlaylist(){
     const r=document.createElement('div');
     r.className='row'+(it.id===currentId?' current':'')+(it.played?' played':'')+(miss?' missing':'');
     r.innerHTML=`<span class="num">${it.played?'✓':i+1}</span><button title="Sing this song now">▶</button>
-      <div class="name"><div></div></div>${it.key?`<span class="keytag">Key ${keyText(it.key)}</span>`:''}
+      <div class="name"><div></div></div>${it.key?`<span class="keytag">Key ${keyText(it.key)}</span>`:''}${it.tempo&&it.tempo!==100?`<span class="keytag">Speed ${it.tempo}%</span>`:''}
       <button title="Move up">▲</button><button title="Move down">▼</button><button title="Remove">✕</button>`;
     r.querySelector('.name div').textContent=it.name+(miss?(s?'  (drive not plugged in)':'  (file not found)'):''); r.querySelector('.name').title=it.name;
     const b=r.querySelectorAll('button');
@@ -549,7 +595,7 @@ async function playItem(it){
     cdg.load(cdgBytes);
     if(buf) engine.load(buf); else engine.unload();
     song={item:it, kind, videoAudio};
-    currentId=it.id; engine.semis = videoAudio==='element' ? 0 : it.key;
+    currentId=it.id; engine.semis = videoAudio==='element' ? 0 : it.key; engine.tempo = videoAudio==='element' ? 1 : (it.tempo||100)/100;
     video.style.display = kind==='video' ? 'block':'none'; pCanvas.style.display = kind==='video' ? 'none':'block';
     $('np').textContent=it.name;
     $('btnPlay').disabled=false; $('btnStop').disabled=false;
@@ -558,7 +604,7 @@ async function playItem(it){
     play();
   }catch(e){
     if(token!==loadToken) return;
-    busy(false); song=null; currentId=null; renderPlaylist();
+    busy(false); song=null; currentId=null; rec.redoOf=null; renderPlaylist();
     window.api.log('error', 'could not play '+s.path+': '+(e&&e.stack||e));
     toast('Could not play "'+s.name+'": '+e.message, 6000);
   }
@@ -569,7 +615,7 @@ function pos(){ return usesElement() ? video.currentTime : engine.position(); }
 function dur(){ return usesElement() ? (video.duration||0) : engine.duration; }
 function play(){ if(!song) return; engine.ensure();
   if(usesElement()) video.play(); else { engine.play(); if(song.kind==='video'){ video.currentTime=engine.position(); video.play().catch(()=>{}); } }
-  const it=current(); if(it && !it.played){ it.played=true; save(); renderPlaylist(); }
+  const it=current(); if(it && !it.played){ it.played=true; save(); renderPlaylist(); noteSung(it.full); }
   if(rec.active && rec.paused){ rec.paused=false; updateRecUI(); }          // resume after a pause
   else if(rec.armed && !rec.active && pos()<1) startRecording(song.item.name);  // songs are recorded from their start only
   recAudioStop();
@@ -603,14 +649,21 @@ $('auto').checked=localStorage.getItem('kp.auto')==='1'; $('auto').onchange=e=>l
 
 /* key change */
 function updateKeyUI(){
-  const it=current(); const k=it?it.key:0; const disabled=!song||usesElement();
+  const it=current(); const k=it?it.key:0, t=it?(it.tempo||100):100; const disabled=!song||usesElement();
   $('keyVal').textContent = k===0?'0':(k>0?'+':'')+k;
   $('keyUp').disabled=disabled||k>=6; $('keyDown').disabled=disabled||k<=-6;
   $('keyUp').title=$('keyDown').title = usesElement() ? 'Key change isn’t available for this video file' : '';
+  $('tempoVal').textContent=t+'%';
+  $('tempoUp').disabled=disabled||t>=120; $('tempoDown').disabled=disabled||t<=80;
+  $('tempoUp').title=$('tempoDown').title = usesElement() ? 'Speed change isn’t available for this video file' : '';
 }
-function changeKey(d){ const it=current(); if(!it||usesElement()) return; it.key=Math.max(-6,Math.min(6,it.key+d)); save();
+// key and speed changes are remembered for that song, so it comes up the same way next time
+function changeKey(d){ const it=current(); if(!it||usesElement()) return; it.key=Math.max(-6,Math.min(6,it.key+d)); save(); rememberSong(it);
   engine.setKey(it.key); updateKeyUI(); renderPlaylist(); }
+function changeTempo(d){ const it=current(); if(!it||usesElement()) return; it.tempo=Math.max(80,Math.min(120,(it.tempo||100)+d)); save(); rememberSong(it);
+  engine.setTempo(it.tempo/100); updateKeyUI(); renderPlaylist(); }
 $('keyUp').onclick=()=>changeKey(1); $('keyDown').onclick=()=>changeKey(-1);
+$('tempoUp').onclick=()=>changeTempo(5); $('tempoDown').onclick=()=>changeTempo(-5);
 
 const typing = t => t && (t.tagName==='TEXTAREA' || t.tagName==='SELECT' || t.isContentEditable || (t.tagName==='INPUT' && t.type==='text'));
 const MODALS=['foldersModal','reportModal','guideModal','chooseModal','nameModal','burnModal'];
@@ -679,7 +732,7 @@ async function openInput(){
   }catch(e){ rec.stream=null; toast('Could not open the recording input: '+e.message, 6000); return; }
   rec.src=ctx.createMediaStreamSource(rec.stream);
   rec.analyser=ctx.createAnalyser(); rec.analyser.fftSize=1024; rec.src.connect(rec.analyser);
-  rec.node=new AudioWorkletNode(ctx,'capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:2,channelCountMode:'explicit'});
+  rec.node=new AudioWorkletNode(ctx,'capture',{numberOfInputs:3,numberOfOutputs:1,outputChannelCount:[1],channelCount:2,channelCountMode:'explicit'});
   // The mixer sends only the mic over USB, so the recording is built here:
   //   mic x Mic fader  +  the song itself x Music fader (delayed to line up with the singer)  -> limiter -> MP3
   rec.micGain=ctx.createGain(); rec.src.connect(rec.micGain);
@@ -687,12 +740,14 @@ async function openInput(){
   engine.pre.connect(rec.musicDelay); rec.musicDelay.connect(rec.musicGain);
   rec.limiter=new DynamicsCompressorNode(ctx,{threshold:-6, knee:0, ratio:20, attack:0.002, release:0.15}); // no clipping if levels are pushed
   rec.micGain.connect(rec.limiter); rec.musicGain.connect(rec.limiter);
-  rec.limiter.connect(rec.node);
+  rec.limiter.connect(rec.node, 0, 0);
+  rec.musicDelay.connect(rec.node, 0, 1);   // the song alone, to trim silence by the music
+  rec.src.connect(rec.node, 0, 2);          // the mic alone, to check a voice was recorded
   rec.mixAnalyser=ctx.createAnalyser(); rec.mixAnalyser.fftSize=1024; rec.limiter.connect(rec.mixAnalyser);
   try{ rec.inLatency=rec.stream.getAudioTracks()[0].getSettings().latency||0; }catch(e){ rec.inLatency=0; }
   applyRecMix();
   rec.mute=ctx.createGain(); rec.mute.gain.value=0; rec.node.connect(rec.mute); rec.mute.connect(ctx.destination); // keeps it running, silent
-  rec.node.port.onmessage=e=>{ if(rec.active && !rec.paused) gateChunk(e.data[0], e.data[1]); };
+  rec.node.port.onmessage=e=>{ if(rec.active && !rec.paused) gateChunk(e.data[0], e.data[1], e.data[2], e.data[3]); };
   rec.stream.getAudioTracks()[0].onended=()=>{ toast('The recording input was disconnected.', 6000); closeInput(); };
 }
 function closeInput(){
@@ -704,15 +759,19 @@ function closeInput(){
   rec.stream=rec.src=rec.node=rec.analyser=rec.mute=rec.micGain=rec.musicGain=rec.musicDelay=rec.limiter=rec.mixAnalyser=null;
 }
 
-/* Silence trimming: nothing is kept until the music/voice actually starts (plus a short lead-in),
-   and silence at the very end is cut after a short tail. Quiet parts in the middle are never cut. */
-const GATE={ thresh:0.003 /* about -50 dB */, lead:0.5, tail:1.0 };
-function gateReset(){ rec.gate={ started:false, pre:[], preFrames:0, hold:[], holdFrames:0, sent:0 }; }
+/* Silence trimming: nothing is kept until the song (or a clearly heard voice) starts, plus a short
+   lead-in, and silence at the end is cut after a short tail. Quiet parts in the middle are never cut.
+   It goes by the music, not the whole mix, so room noise or hum on the mic can't stop the trim.
+   Video files whose sound the app can't route (rare) have no music copy, so those go by the whole mix. */
+const GATE={ music:0.003 /* about -50 dB */, voice:0.1 /* about -20 dB: singing, not room noise */, lead:0.5, tail:1.0, noMic:0.01 };
+function gateReset(){ rec.gate={ started:false, pre:[], preFrames:0, hold:[], holdFrames:0, sent:0, micMax:0, wholeMix:usesElement() }; }
 function gateSend(l,r){ rec.gate.sent+=l.length; rec.worker.postMessage({type:'data', l, r}, [l.buffer, r.buffer]); }
-function gateChunk(l,r){
-  const g=rec.gate, sr=engine.ctx.sampleRate; let peak=0;
-  for(let i=0;i<l.length;i++){ const a=l[i]<0?-l[i]:l[i], b=r[i]<0?-r[i]:r[i]; if(a>peak) peak=a; if(b>peak) peak=b; }
-  const loud=peak>GATE.thresh;
+function gateChunk(l,r,musicPeak,micPeak){
+  const g=rec.gate, sr=engine.ctx.sampleRate;
+  if(micPeak>g.micMax) g.micMax=micPeak;
+  let loud;
+  if(g.wholeMix){ let p=0; for(let i=0;i<l.length;i++){ const a=l[i]<0?-l[i]:l[i], b=r[i]<0?-r[i]:r[i]; if(a>p) p=a; if(b>p) p=b; } loud=p>GATE.music; }
+  else loud = musicPeak>GATE.music || micPeak>GATE.voice;
   if(!g.started){
     if(!loud){ g.pre.push([l,r]); g.preFrames+=l.length; while(g.pre.length && g.preFrames-g.pre[0][0].length>GATE.lead*sr) g.preFrames-=g.pre.shift()[0].length; return; }
     g.started=true; for(const [a,b] of g.pre) gateSend(a,b); g.pre=[]; g.preFrames=0;
@@ -734,15 +793,16 @@ function startRecording(title){
   rec.worker.postMessage({type:'start', sampleRate:engine.ctx.sampleRate});
   rec.node.port.postMessage('start');
   gateReset(); rec.paused=false;
-  rec.active=true; rec.started=performance.now(); rec.title=title; rec.songTitle=(song&&library.get(song.item.path)||{}).title||title;
+  rec.active=true; rec.started=performance.now(); rec.title=title; rec.item=song&&song.item; rec.takeRedo=rec.redoOf||null; rec.redoOf=null; rec.songTitle=(song&&library.get(song.item.path)||{}).title||title;
   updateRecUI(); return true;
 }
 function stopRecording(){
   if(!rec.active) return Promise.resolve();
-  rec.active=false; rec.paused=false; if(rec.node) rec.node.port.postMessage('stop');
+  rec.active=false; rec.paused=false; const discard=rec.discard; rec.discard=false; if(rec.node) rec.node.port.postMessage('stop');
   const secs=gateFinish();   // seconds actually kept, after trimming silence
   // CD-project tracks are named by song title; loose ones by "Artist - Title - date". Takes under 3 s are thrown away.
-  const job={title: recState.target ? rec.songTitle : rec.title, project:recState.target||null, keep:secs>=3};
+  const job={title: recState.target ? rec.songTitle : rec.title, project:recState.target||null, keep:secs>=3 && !discard, secs, redoOf:rec.takeRedo,
+    noMic: rec.gate.micMax<GATE.noMic, micOff: recMix.mic===0, item: rec.item};
   const done=new Promise(res=>{ job.done=res; });
   rec.pending.push(job);
   rec.worker.postMessage({type:'stop'});
@@ -756,12 +816,48 @@ async function finishSave(data){
   try{
     if(data && data.error){ noteError('recording encoder: '+data.error); toast('The recording could not be saved (encoder problem).', 8000); return; }
     if(!job.keep) return;
-    const r=await window.api.recSave(job.title, data, job.project);
-    toast(r.project ? 'Recording saved in "'+r.project+'" as '+r.name : 'Recording saved: '+r.name, 5000);
+    let r=await window.api.recSave(job.title, data, job.project);
+    if(job.redoOf && r.project && r.project===job.redoOf.project) try{   // a re-sung CD track goes back in the same place
+      const names=(await window.api.recList(r.project)).map(x=>x.name), at=Math.min(job.redoOf.num, names.length)-1, from=names.indexOf(r.name);
+      if(from>=0 && at>=0 && from!==at){ names.splice(from,1); names.splice(at,0,r.name); await window.api.recReorder(r.project, names);
+        r={...r, name:(await window.api.recList(r.project))[at].name}; }
+    }catch(e){ noteError('could not put the re-sung track back in place: '+errText(e)); }
+    showTake({...r, title:job.title, secs:job.secs, item:job.item, noMic:job.noMic, micOff:job.micOff});
     if($('recView').style.display!=='none') showRecordings();
+    autoBackup();
   }catch(e){ noteError('could not save recording: '+(e.stack||e)); toast('Could not save the recording: '+e.message, 8000); }
   finally{ job.done(); }
 }
+/* After each take: Keep it, throw it away, or throw it away and sing it again. Also warns when
+   no voice was heard (mixer's USB send off, mic muted, or the Mic fader at 0). */
+let lastTake=null;
+function showTake(t){
+  lastTake=t; const bar=$('takeBar');
+  const where = t.project ? ' in “'+t.project+'”' : '';
+  $('takeText').textContent = t.micOff ? '⚠ Saved “'+t.title+'”'+where+', but the Mic fader in Rec Mix is at 0, so there is no voice on it.'
+    : t.noMic ? '⚠ Saved “'+t.title+'”'+where+', but no microphone was heard. Check the mic and the mixer’s USB, then sing it again.'
+    : '✓ Saved “'+t.title+'”'+where+' ('+mmss(t.secs)+').';
+  bar.classList.toggle('warn', !!(t.noMic||t.micOff)); bar.style.display='flex';
+  $('takeAgain').style.display = t.item ? '' : 'none';
+  window.api.log('info', 'take saved: '+t.name+(t.noMic?' (no mic heard)':'')+(t.micOff?' (mic fader 0)':''));
+}
+function hideTake(){ lastTake=null; $('takeBar').style.display='none'; }
+async function discardTake(){ const t=lastTake; if(!t) return null; hideTake();
+  if(recPlaying===t.name) recAudioStop();
+  try{ await window.api.recDelete(t.project, t.name); toast('That take was moved to the Recycle Bin.', 3500); }
+  catch(e){ toast('Could not throw that take away: '+errText(e), 6000); }
+  if($('recView').style.display!=='none') showRecordings();
+  return t; }
+$('takeKeep').onclick=hideTake;
+$('takeToss').onclick=()=>{ if(confirm('Throw away “'+lastTake.title+'”? (It goes to the Recycle Bin.)')) discardTake(); };
+$('takeAgain').onclick=async()=>{ const t=await discardTake(); if(!t||!t.item) return;
+  if(!rec.armed){ rec.armed=true; localStorage.setItem('kp.rec','1'); updateRecUI(); }
+  if(!playlist.includes(t.item)) return toast('That song is no longer on Tonight’s Playlist.');
+  if(rec.active){ rec.discard=true; stopRecording(); }   // the next song had already started: don't keep that bit
+  const num=t.project && /^(\d+) - /.test(t.name) ? +t.name.match(/^(\d+) - /)[1] : 0;
+  rec.redoOf = num ? {project:t.project, num} : null;
+  playItem(t.item); };
+
 /* REC button: off -> ARMED (blinking, waits for a song to start) -> RECORDING (solid red) */
 function updateRecUI(){
   const b=$('btnRec'), recording=rec.active&&!rec.paused, waiting=rec.armed&&!rec.active;
@@ -873,7 +969,7 @@ function burnUI(status, detail, pct, canBurn){
   $('burnStatus').textContent=status; $('burnDetail').textContent=detail||'';
   $('burnFill').style.width=(pct||0)+'%'; $('burnGo').disabled=!canBurn;
   const busyNow=burn.phase==='preparing'||burn.phase==='burning';
-  $('burnClose').disabled=busyNow; $('burnCheck').style.display=busyNow||burn.phase==='done'?'none':'';
+  $('burnClose').disabled=busyNow; $('burnLevel').disabled=busyNow||burn.phase==='done'; $('burnCheck').style.display=busyNow||burn.phase==='done'?'none':'';
   $('burnGo').style.display=burn.phase==='done'?'none':'';
 }
 async function burnCheck(){
@@ -906,14 +1002,26 @@ async function openBurn(project){
   await burnCheck();
   clearInterval(burn.timer); burn.timer=setInterval(()=>{ if(burn.phase==='waiting') burnCheck(); }, 5000);
 }
+/** Volume leveling for a CD: every song is brought to about the same loudness, so nobody has to
+ *  grab the volume knob between tracks. Loudness = average power of the parts that aren't silent.
+ *  Loud peaks that would go past full scale are rounded off gently instead of clipping. */
+const LEVEL={ target:0.15 /* about -16 dB average */, maxBoost:4, minCut:0.25, knee:0.89 };
+function levelGain(L,R){
+  const block=17640 /* 0.4 s */; let sum=0, n=0;
+  for(let o=0;o+block<=L.length;o+=block){ let e=0; for(let i=o;i<o+block;i++) e+=L[i]*L[i]+R[i]*R[i]; e/=2*block;
+    if(e>1e-5 /* quieter than -50 dB is silence */){ sum+=e; n++; } }
+  if(!n) return 1;
+  return Math.max(LEVEL.minCut, Math.min(LEVEL.maxBoost, LEVEL.target/Math.sqrt(sum/n)));
+}
+const softClip = (x,k) => { const a=x<0?-x:x; if(a<=k) return x; const y=k+(1-k)*Math.tanh((a-k)/(1-k)); return x<0?-y:y; };
 /** MP3 -> CD audio: 44.1 kHz, 16-bit stereo, at least 4 s, padded to whole 2352-byte sectors. */
-async function toCdAudio(bytes){
+async function toCdAudio(bytes, level){
   const ac=new OfflineAudioContext(2, 44100, 44100);
   const buf=await ac.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength));
   const L=buf.getChannelData(0), R=buf.numberOfChannels>1?buf.getChannelData(1):L;
   let frames=Math.max(buf.length, 4*44100); frames=Math.ceil(frames/588)*588;
-  const out=new Int16Array(frames*2);
-  for(let i=0;i<buf.length;i++){ const l=Math.max(-1,Math.min(1,L[i])), r=Math.max(-1,Math.min(1,R[i]));
+  const out=new Int16Array(frames*2), g=level?levelGain(L,R):1, k=LEVEL.knee;
+  for(let i=0;i<buf.length;i++){ const l=Math.max(-1,Math.min(1,softClip(L[i]*g,k))), r=Math.max(-1,Math.min(1,softClip(R[i]*g,k)));
     out[2*i]=l<0?l*0x8000:l*0x7FFF; out[2*i+1]=r<0?r*0x8000:r*0x7FFF; }
   return new Uint8Array(out.buffer);
 }
@@ -929,7 +1037,7 @@ $('burnGo').onclick=async()=>{
     burn.dir=await window.api.burnPrepare();
     for(let i=0;i<n;i++){
       burnUI('Getting the songs ready… '+(i+1)+' of '+n, burn.tracks[i].title, Math.round(15*i/n), false);
-      const pcm=await toCdAudio(await window.api.recRead(burn.project, burn.tracks[i].name));
+      const pcm=await toCdAudio(await window.api.recRead(burn.project, burn.tracks[i].name), $('burnLevel').checked);
       await window.api.burnWrite(burn.dir, i+1, pcm);
     }
     burn.phase='burning';
@@ -1011,6 +1119,39 @@ async function showRecordings(){
 }
 refreshProjects();
 
+/* Backup: every recording and project is copied to a second place (a USB stick or the big song drive),
+   automatically after each take and every 10 minutes. Nothing is ever deleted from the backup. */
+const backup={ dir: localStorage.getItem('kp.backupDir')||'', running:false, again:false, last:+(localStorage.getItem('kp.backupAt')||0), status:'' };
+function backupLine(){
+  const L=$('backupLine'); L.style.color='';
+  if(!backup.dir){ L.textContent='Not set up yet. Your recordings are only on this computer.'; L.style.color='var(--red)'; $('btnBackup').textContent='💾 Set Up Backup'; $('btnBackupChange').style.display='none'; return; }
+  $('btnBackup').textContent='💾 Back Up Now'; $('btnBackupChange').style.display='';
+  if(backup.status==='missing'){ L.textContent='The backup drive ('+backup.dir+') isn’t plugged in. It will catch up when it is.'; L.style.color='var(--red)'; return; }
+  if(backup.status==='error'){ L.textContent='The last backup didn’t work. Click Back Up Now to try again.'; L.style.color='var(--red)'; return; }
+  L.textContent='Copied to '+backup.dir+(backup.last?' · last backup '+new Date(backup.last).toLocaleString([], {weekday:'short', hour:'numeric', minute:'2-digit'}):'');
+}
+async function runBackup(loud){
+  if(!backup.dir) return;
+  if(backup.running){ backup.again=true; return; }
+  backup.running=true;
+  try{
+    do{ backup.again=false;
+      const r=await window.api.backupRun(backup.dir);
+      backup.status='ok'; backup.last=Date.now(); localStorage.setItem('kp.backupAt', backup.last);
+      if(loud) toast(r.copied ? 'Backed up '+r.copied+' new or changed file'+(r.copied===1?'':'s')+'. Everything is in '+r.folder : 'Backup is up to date ('+r.total+' files).', 5000);
+    } while(backup.again);
+  }catch(e){ const missing=/isn’t plugged in/.test(errText(e));
+    backup.status=missing?'missing':'error'; if(!missing) noteError('backup: '+errText(e));
+    if(loud) toast(missing ? 'The backup drive isn’t plugged in. Plug it in and try again.' : 'Backup didn’t work: '+errText(e), 7000); }
+  finally{ backup.running=false; backupLine(); }
+}
+const autoBackup=()=>runBackup(false);
+async function pickBackup(){ const d=await window.api.backupPick(); if(!d) return false;
+  backup.dir=d; backup.status=''; localStorage.setItem('kp.backupDir', d); backupLine(); return true; }
+$('btnBackup').onclick=async()=>{ if(!backup.dir && !(await pickBackup())) return; runBackup(true); };
+$('btnBackupChange').onclick=async()=>{ if(await pickBackup()) runBackup(true); };
+backupLine(); setTimeout(autoBackup, 8000); setInterval(autoBackup, 10*60*1000);
+
 /* ================= TV SCREEN ================= */
 let tv=null, tvCanvas=null;
 function openTV(){
@@ -1074,6 +1215,7 @@ function tick(){
   if(song){
     if(song.kind==='cdg') cdg.update(p);
     if(song.kind==='video' && !usesElement()){
+      if(video.playbackRate!==engine.tempo) video.playbackRate=engine.tempo;
       if(engine.playing){ if(video.paused) video.play().catch(()=>{}); if(Math.abs(video.currentTime-p)>0.3) video.currentTime=p; }
       else if(!video.paused) video.pause();
     }
@@ -1126,7 +1268,7 @@ window.api.onAppClosing(async()=>{
 window.__kpState=()=>({
   songs: libList.length,
   folders: folders.map(f=>({name:f.name, online:f.online, files:f.count})),
-  playing: song ? {name:song.item.name, kind:song.kind, key:song.item.key, at:Math.round(pos())+'s of '+Math.round(dur())+'s'} : null,
+  playing: song ? {name:song.item.name, kind:song.kind, key:song.item.key, tempo:song.item.tempo, at:Math.round(pos())+'s of '+Math.round(dur())+'s'} : null,
   playlist: playlist.length, soundTo: $('outDev').selectedOptions[0]?.textContent, recordFrom: $('inDev').selectedOptions[0]?.textContent,
   recording: rec.active, recordArmed: rec.armed, outputRate: engine.ctx ? engine.ctx.sampleRate : null,
   tvOpen: !!(tv && !tv.closed), errorsThisSession: earlyErrors.length, recentErrors: earlyErrors.slice(-5),
@@ -1158,4 +1300,6 @@ $('guideToc').addEventListener('click', e=>{ const a=e.target.closest('a'); if(!
   document.getElementById(a.getAttribute('href').slice(1)).scrollIntoView({behavior:'smooth'}); });
 window.api.onOpenGuide && window.api.onOpenGuide(()=>openGuide());
 
-window.__kp={engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio};
+window.__kp={engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs};
+
+$('burnLevel').checked=localStorage.getItem('kp.burnLevel')!=='0'; $('burnLevel').onchange=e=>localStorage.setItem('kp.burnLevel', e.target.checked?'1':'0');

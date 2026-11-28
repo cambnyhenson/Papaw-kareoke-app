@@ -33,6 +33,7 @@
       <div id="libView" class="view">
       <div class="search">
         <input type="text" id="q" placeholder="Search by song or artist…" autocomplete="off">
+        <div class="searchbar views"><button class="sort active" id="viewAll">All Songs</button><button class="sort" id="viewFav">★ Favorites</button><button class="sort" id="viewRecent">🕘 Recently Sung</button><button class="sort" id="viewDup" title="Songs you have more than one copy of">Duplicates</button></div>
         <div class="searchbar"><div class="count" id="count"></div><span class="sp"></span>Sort:
           <button class="sort" id="sortArtist">Artist</button><button class="sort" id="sortTitle">Title</button></div>
       </div>
@@ -62,6 +63,10 @@
           <label for="recTarget"><b>New recordings go to:</b></label>
           <select id="recTarget"></select>
         </div>
+        <div class="pltools">
+          <b>Backup:</b> <span class="bkline" id="backupLine"></span><span class="sp"></span>
+          <button id="btnBackup">💾 Back Up Now</button><button id="btnBackupChange" title="Pick a different place for the backup">Change</button>
+        </div>
         <div class="list" id="recList"></div>
       </div>
     </section>
@@ -83,6 +88,8 @@
     </div>
     <div class="controls">
       <div class="nprow"><div class="np" id="np">Nothing playing</div><span class="recinfo" id="recInfo"></span></div>
+      <div class="takebar" id="takeBar" style="display:none"><span id="takeText"></span><span class="sp"></span>
+        <button id="takeKeep">✓ Keep</button><button id="takeToss">🗑 Throw Away</button><button class="primary" id="takeAgain" title="Throw this take away and sing the song again">↺ Sing It Again</button></div>
       <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
       <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
       <div class="btns">
@@ -96,6 +103,12 @@
           <button class="big" id="keyDown">♭ −</button>
           <span class="val" id="keyVal">0</span>
           <button class="big" id="keyUp">♯ +</button>
+        </div>
+        <div class="key" title="Song speed (the key stays the same)">
+          Speed
+          <button class="big" id="tempoDown">−</button>
+          <span class="val wide" id="tempoVal">100%</span>
+          <button class="big" id="tempoUp">+</button>
         </div>
         <div class="vol">🔊 <input type="range" id="vol" min="0" max="100" value="100"></div>
         <label class="chk"><input type="checkbox" id="auto"> Auto-play next song</label>
@@ -137,9 +150,9 @@
     </div>
     <nav class="toc" id="guideToc">
       <a href="#g-start">Getting started</a><a href="#g-songs">Song folders and the drive</a><a href="#g-search">Finding songs</a>
-      <a href="#g-sing">Singing a song</a><a href="#g-key">Changing the key</a><a href="#g-playlists">Saved playlists</a>
+      <a href="#g-sing">Singing a song</a><a href="#g-key">Key and speed</a><a href="#g-playlists">Saved playlists</a>
       <a href="#g-tv">The TV screen</a><a href="#g-record">Recording</a><a href="#g-recordings">Listening to recordings</a>
-      <a href="#g-projects">Projects and CDs</a><a href="#g-problems">If something goes wrong</a><a href="#g-updates">Updates</a>
+      <a href="#g-projects">Projects and CDs</a><a href="#g-backup">Backup</a><a href="#g-problems">If something goes wrong</a><a href="#g-updates">Updates</a>
       <a href="#g-keys">Bigger text and shortcuts</a>
     </nav>
     <div class="guide" id="guideBody">
@@ -170,6 +183,8 @@
 <ul>
 <li>Type any part of the song name, the singer, or the disc number (like <i>SC8123</i>) in the search box on the left. More words narrow it down, for example <i>patsy crazy</i>.</li>
 <li><b>Sort: Artist / Title</b> changes the order of the list.</li>
+<li>The buttons above the list switch what it shows: <b>All Songs</b>, <b>★ Favorites</b> (click the <b>☆</b> next to any song to add it; click the <b>★</b> again to take it off), and <b>🕘 Recently Sung</b> (newest first). The search box works in each of them.</li>
+<li><b>Duplicates</b> lists songs there's more than one copy of, for example the same song from two different discs. Listen to them and click <b>Hide</b> on the copies you don't want, so searches only show the good one. Hiding never deletes the file, and <b>Show</b> brings it back.</li>
 <li><b>Add</b> (or double-clicking the song) puts it on <b>Tonight's Playlist</b> on the right. <b>📋+</b> adds it to a saved playlist instead (see Saved playlists).</li>
 </ul></section>
 
@@ -186,10 +201,11 @@
 </ul>
 <p>On Tonight's Playlist, <b>▲ ▼</b> move a song up or down, and <b>✕</b> takes it off. Songs that have been sung get a ✓ and a line through them. <b>Clear Sung</b> removes those, and <b>Clear All</b> empties the list. The list is kept even when the computer is turned off.</p></section>
 
-<section id="g-key"><h4>Changing the key</h4>
-<p>While a song is playing, press <b>♯ +</b> to raise it or <b>♭ −</b> to lower it, one step at a time (up to 6 each way). The speed stays the same.</p>
-<p>The key is remembered for that song, shown as <b>Key +2</b> and so on (<b>0</b> is the original key), and it's kept when the list is saved as a playlist.</p>
-<p>A few video songs can't change key; the buttons are greyed out for those.</p></section>
+<section id="g-key"><h4>Key and speed</h4>
+<p><b>Key:</b> while a song is playing, press <b>♯ +</b> to raise it or <b>♭ −</b> to lower it, one step at a time (up to 6 each way). The speed stays the same.</p>
+<p><b>Speed:</b> press <b>+</b> or <b>−</b> next to <b>Speed</b> to make the song a little faster or slower (5% at a time, from 80% to 120%). The key stays the same, and the words on the TV keep up.</p>
+<p>Both are <b>remembered for that song</b>: the next time it's added, it comes up in the same key and speed. Tonight's Playlist shows them as <b>Key +2</b> or <b>Speed 90%</b>; <b>0</b> and <b>100%</b> are the original.</p>
+<p>A few video songs can't change key or speed; the buttons are greyed out for those.</p></section>
 
 <section id="g-playlists"><h4>Saved playlists</h4>
 <p>A saved playlist is a list of songs to use again, like <i>Elvis</i>, <i>E Gospel</i> or <i>Merle Hag</i>. Click the <b>Playlists</b> tab (next to Song Library).</p>
@@ -217,7 +233,14 @@
 <li>Start a song. Recording begins with the song and the button turns solid red: <b>RECORDING</b>, with a timer next to the song name.</li>
 </ol>
 <p>Each song is recorded from its start to its end and saved by itself when it finishes, is stopped, or the next one starts. While REC is armed, every song played is recorded; click the button again to turn recording off. Arming in the middle of a song waits for the next song, so there are no half-songs.</p>
-<p>Pausing a song pauses the recording too (<b>REC PAUSED</b>), so pauses don't leave dead air. Silence at the very start and end of a track is trimmed automatically; quiet parts in the middle of a song are kept. If the app is closed during a recording, it saves the recording first.</p>
+<p>Pausing a song pauses the recording too (<b>REC PAUSED</b>), so pauses don't leave dead air. Silence before the music starts and after it ends is trimmed automatically (talking into the mic doesn't stop the trim, but singing does); quiet parts in the middle of a song are kept. If the app is closed during a recording, it saves the recording first.</p>
+<p><b>After each song</b>, a bar under the song name says it was saved, with three buttons:</p>
+<ul>
+<li><b>✓ Keep</b> keeps it and closes the bar.</li>
+<li><b>🗑 Throw Away</b> moves that take to the Recycle Bin.</li>
+<li><b>↺ Sing It Again</b> throws that take away and starts the song over, so there's only ever one copy. In a CD project, the new take goes in the same track number.</li>
+</ul>
+<p>If the bar turns <b>red</b> and says <b>no microphone was heard</b>, the recording has music but no voice. Check that the mic is on, the mixer's USB cable is plugged in, and the bar next to <b>Record from:</b> moves when someone talks. Then click <b>↺ Sing It Again</b>.</p>
 <p>The app builds the recording from the <b>mic</b> (from the mixer) plus a <b>clean copy of the music</b>, in the key that was picked.</p>
 <p><b>Voice too quiet or too loud?</b> Click <b>🎚 Rec Mix</b> next to REC. Move <b>🎤 Mic</b> up to make the voice louder, or <b>🎵 Music</b> down to make the music quieter. These only change the recording, not what the room hears, and they're remembered. <b>Reset to normal</b> puts them back. If the voice sounds a little ahead of or behind the music, move <b>⏱ Timing</b> a small step and try again.</p>
 <p>New recordings go into <b>Documents › Karaoke Recordings</b>, named with the song and the date, unless a project is picked next to <b>New recordings go to:</b> (see Projects and CDs).</p></section>
@@ -240,10 +263,19 @@
 <li>Next to <b>New recordings go to:</b>, pick that project. Every song recorded from then on goes straight into it as the next track, named by the song's title.</li>
 <li>To add recordings made earlier, pick <b>Not in a project yet</b>, click <b>💿</b> next to a recording, and pick the project.</li>
 <li>With the project picked, <b>▲ ▼</b> change the track order. The line under the buttons shows how long the CD will be; one CD holds up to <b>80 minutes</b>.</li>
-<li>When it's ready, click <b>💿 Burn CD</b>. The app looks for the USB burner and asks for a blank <b>CD-R</b>. Put one in, and when it says <b>Ready to burn</b>, click <b>Burn CD</b>. A bar shows each song being written. Don't unplug the burner or close the app until it says <b>Done</b>; the CD pops out by itself.</li>
+<li>When it's ready, click <b>💿 Burn CD</b>. The app looks for the USB burner and asks for a blank <b>CD-R</b>. Put one in, and when it says <b>Ready to burn</b>, click <b>Burn CD</b>. Leave <b>Even out the volume</b> checked so every song on the CD plays about as loud as the others; the recordings themselves aren't changed. A bar shows each song being written. Don't unplug the burner or close the app until it says <b>Done</b>; the CD pops out by itself.</li>
 </ol>
 <p>Use <b>CD-R</b> discs: CD-RW discs don't play in many car stereos, and a DVD won't work as a music CD. The finished CD plays in any CD player, car or home.</p>
 <p><b>Rename</b> and <b>🗑</b> next to the project name rename or delete the whole project. Each project is a normal folder inside <b>Documents › Karaoke Recordings</b>, so its songs can also be copied to a USB stick or sent to family.</p></section>
+
+<section id="g-backup"><h4>Backup</h4>
+<p>Recordings are kept on this computer. If its drive ever fails, they'd be gone, so set up a backup once:</p>
+<ol>
+<li>In the <b>Recordings</b> tab, click <b>💾 Set Up Backup</b>.</li>
+<li>Pick the big song drive or a USB stick. The app makes a folder there called <b>Butcher Karaoke Backup</b> and copies everything into it.</li>
+</ol>
+<p>After that it's automatic: every new recording is copied after it's saved, and the app checks every 10 minutes. The line next to <b>Backup:</b> says when it last ran. If it turns red, the backup drive isn't plugged in; it catches up when it is. <b>💾 Back Up Now</b> runs it right away, and <b>Change</b> picks a different place.</p>
+<p>Nothing is ever deleted from the backup, so a recording thrown away by mistake can still be found there.</p></section>
 
 <section id="g-problems"><h4>If something goes wrong</h4>
 <p>Click <b>⚠ Report a Problem</b> at the top. Type what happened if you can (it's okay to leave it blank) and click <b>Send Report</b>. It goes to Camby with the details needed to fix it. If the button has turned <b>red</b>, the app noticed a problem by itself; please send a report.</p>
@@ -301,6 +333,7 @@
     <div class="burnstatus" id="burnStatus"></div>
     <div class="bigbar"><div id="burnFill"></div></div>
     <div class="mhelp" id="burnDetail"></div>
+    <label class="chk mrow"><input type="checkbox" id="burnLevel" checked> Even out the volume, so every song plays about as loud as the others (recommended)</label>
     <div class="mrow" style="justify-content:flex-end">
       <button id="burnCheck">Check again</button><button id="burnClose">Close</button><button class="primary" id="burnGo" disabled>Burn CD</button>
     </div>

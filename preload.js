@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('api', {
   recFolder: project => ipcRenderer.invoke('rec-folder', project),
   recRename: (project, name, title) => ipcRenderer.invoke('rec-rename', project, name, title),
   recMove: (project, name, to) => ipcRenderer.invoke('rec-move', project, name, to),
+  backupPick: () => ipcRenderer.invoke('backup-pick'),
+  backupRun: dest => ipcRenderer.invoke('backup-run', dest),
   recReorder: (project, order) => ipcRenderer.invoke('rec-reorder', project, order),
   projCreate: name => ipcRenderer.invoke('proj-create', name),
   projRename: (from, to) => ipcRenderer.invoke('proj-rename', from, to),

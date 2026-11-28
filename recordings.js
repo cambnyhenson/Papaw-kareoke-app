@@ -86,8 +86,38 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${h}.${p(d.getMinutes())}${ap}`;
 }
 
+/** Copy every recording and project to <dest>\Butcher Karaoke Backup. Only new or changed files are
+ *  copied; nothing in the backup is ever deleted, so a recording thrown away by mistake is still there. */
+async function backup(dest) {
+  dest = String(dest || '');
+  if (!path.isAbsolute(dest)) throw new Error('No backup place picked');
+  if (!(await exists(dest))) { const e = new Error('The backup drive or folder isn’t plugged in or no longer exists'); e.code = 'missing'; throw e; }
+  const src = root(), out = path.join(dest, 'Butcher Karaoke Backup');
+  const rel = path.relative(src, out);
+  if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw new Error('Pick a place outside the Karaoke Recordings folder');
+  let copied = 0, total = 0;
+  async function walk(from, to) {
+    let entries = []; try { entries = await fsp.readdir(from, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('~renumber-') || e.name.endsWith('.tmp')) continue;   // a project being renumbered right now
+      const a = path.join(from, e.name), b = path.join(to, e.name);
+      if (e.isDirectory()) { await walk(a, b); continue; }
+      if (!e.isFile()) continue;
+      total++;
+      const sa = await fsp.stat(a), sb = await fsp.stat(b).catch(() => null);
+      if (sb && sb.size === sa.size && sb.mtimeMs >= sa.mtimeMs - 2000) continue;
+      await fsp.mkdir(to, { recursive: true });
+      await fsp.copyFile(a, b); await fsp.utimes(b, sa.atime, sa.mtime).catch(() => {});
+      copied++;
+    }
+  }
+  await fsp.mkdir(src, { recursive: true });
+  await walk(src, out);
+  return { copied, total, folder: out };
+}
+
 module.exports = {
-  root, list, projects,
+  root, list, projects, backup,
 
   /** Save a new recording, either loose (song + date) or as the next track of a project. */
   async save(title, bytes, project) {
