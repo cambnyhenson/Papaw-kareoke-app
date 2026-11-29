@@ -41,7 +41,7 @@ const busy = new Map();   // one conversion per file at a time (play + pre-load 
 
 async function prune(keep) {
   let files = [];
-  try { files = await Promise.all((await fsp.readdir(cacheDir())).filter(n => n.endsWith('.wav')).map(async n => {
+  try { files = await Promise.all((await fsp.readdir(cacheDir())).filter(n => n.endsWith('.wav') && !n.endsWith('.part.wav')).map(async n => {
     const f = path.join(cacheDir(), n), st = await fsp.stat(f); return { f, size: st.size, used: st.atimeMs }; })); } catch { return; }
   files.sort((a, b) => b.used - a.used);
   let total = 0;

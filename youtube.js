@@ -44,9 +44,14 @@ async function ensure(onStatus) {
   }
 }
 
-function run(args, onLine) {
+let jsFlags = !process.env.KP_YTDLP;   // turned off if this yt-dlp doesn't know the JavaScript-engine options
+async function run(args, onLine) {
+  try { return await run1(args, onLine, jsFlags); }
+  catch (e) { if (jsFlags && /no such option|unrecognized arguments/i.test(e.message)) { jsFlags = false; return run1(args, onLine, false); } throw e; }
+}
+function run1(args, onLine, withJs) {
   return new Promise((res, rej) => {
-    const js = process.env.KP_YTDLP ? [] : ['--js-runtimes', 'node:' + process.execPath, '--remote-components', 'ejs:github'];
+    const js = withJs ? ['--js-runtimes', 'node:' + process.execPath, '--remote-components', 'ejs:github'] : [];
     const p = spawn(exe(), [...js, '--no-playlist', '--no-warnings', '--newline', ...args], {
       windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });   // lets yt-dlp use the app itself as its JavaScript engine
     current = p;
@@ -110,11 +115,11 @@ async function download(url, dir, name, onProgress) {
     const files = await fsp.readdir(work);
     const v = files.find(f => /^v\.(mp4|m4v|webm|mkv)$/i.test(f)), a = files.find(f => /^a\.m4a$/i.test(f));
     if (!v) throw new Error('The video didn’t download');
-    const vOut = path.join(dir, base + path.extname(v).toLowerCase());
-    if (a) await moveFile(path.join(work, a), path.join(dir, base + '.m4a'));
+    const vOut = path.join(dir, base + path.extname(v).toLowerCase()), aOut = a ? path.join(dir, base + '.m4a') : null;
+    if (a) await moveFile(path.join(work, a), aOut);
     await moveFile(path.join(work, v), vOut);
     onProgress && onProgress(100);
-    return vOut;
+    return { video: vOut, audio: aOut };
   } finally { fsp.rm(work, { recursive: true, force: true }).catch(() => {}); }
 }
 

@@ -162,10 +162,13 @@ const wma = require('./wma');
 const youtube = require('./youtube');
 const ytSend = (e, ch, v) => { try { e.sender.send(ch, v); } catch {} };
 ipcMain.handle('yt-info', (e, url) => youtube.info(url, t => ytSend(e, 'yt-status', t)));
-ipcMain.handle('yt-download', async (e, url, dir, name) => {
-  const out = await youtube.download(url, dir, name, p => ytSend(e, 'yt-progress', p));
-  log('info', 'youtube: saved', out); return out;
+ipcMain.handle('yt-download', async (e, url, folderId, name) => {
+  const root = await library.root(folderId); if (!root) throw new Error('The song drive isn’t plugged in');
+  const out = await youtube.download(url, path.join(root, 'YouTube Songs'), name, p => ytSend(e, 'yt-progress', p));
+  await library.addFiles(folderId, [out.video, out.audio]);   // straight into the library, no full rescan
+  log('info', 'youtube: saved', out.video); return out.video;
 });
+app.on('will-quit', () => youtube.cancel());   // don't leave a download running after the app closes
 ipcMain.handle('yt-cancel', () => youtube.cancel());
 const recLog = (what, p) => p.then(r => { log('info', 'recordings:', what); return r; });
 ipcMain.handle('rec-save', (_e, title, bytes, project) => recLog('saved ' + title, recs.save(title, bytes, project)));

@@ -4,12 +4,16 @@
 import { _electron as electron } from 'playwright-core'; import fs from 'fs'; import os from 'os'; import path from 'path';
 const results=[]; const check=(name, ok, info)=>{ results.push(ok); console.log((ok?'PASS ':'FAIL ')+name+(info!==undefined?'  '+JSON.stringify(info):'')); };
 const lib=fs.mkdtempSync(path.join(os.tmpdir(),'kp-yt-lib-')); fs.copyFileSync('test/fixtures/Test Artist - Zipped Song.zip', path.join(lib,'Test Artist - Zipped Song.zip'));
+// an MP3 that happens to share a name with a video must NOT be treated as that video's sound
+fs.copyFileSync('test/fixtures/Test Artist - Video Song.mp4', path.join(lib,'Test Artist - Other.mp4')); fs.copyFileSync('test/fixtures/Test Artist - Loose Song.mp3', path.join(lib,'Test Artist - Other.mp3'));
 const launch=env=>electron.launch({ executablePath:(await_e), args:['--no-sandbox','--user-data-dir='+fs.mkdtempSync(path.join(os.tmpdir(),'kp-')),'.'], env:{...process.env, KP_YTDLP:path.resolve('test/fake-ytdlp/yt-dlp'), ...env} });
 const await_e=(await import('electron')).default;
 const app=await launch({}); const pg=await app.firstWindow(); await pg.waitForLoadState('domcontentloaded'); await pg.waitForTimeout(1500);
 const errors=[]; pg.on('pageerror',e=>errors.push(e.message));
 if (await pg.isVisible('#foldersModal')) await pg.click('#btnCloseFolders');
 const id=await pg.evaluate(d=>window.api.libAdd(d), lib); await pg.evaluate(id=>__kp.rescan(id,true), id);
+const other=await pg.evaluate(()=>[...__kp.library().values()].filter(s=>/Other/.test(s.name)).map(s=>s.type+(s.audio&&s.video?'+own':'')).sort());
+check('an MP3 next to a same-named video stays a separate song', other.join()==='audio,video', other);
 await pg.click('#btnYT'); check('YouTube box opens', await pg.isVisible('#ytModal'));
 await pg.fill('#ytUrl','https://example.com/watch?v=abc'); await pg.click('#ytGo'); await pg.waitForTimeout(500);
 check('a non-YouTube link is refused', /doesn’t look like a YouTube link/.test(await pg.textContent('#ytStatus')), await pg.textContent('#ytStatus'));

@@ -157,4 +157,23 @@ module.exports = {
   },
 
   status: folderStatus,
+
+  /** Where a song folder is right now (null if its drive isn't plugged in). */
+  async root(id) { await load(); const f = lib.folders.find(x => x.id === id); return f ? resolve(f) : null; },
+
+  /** Add files just saved into a folder (YouTube downloads) without rescanning the whole drive. */
+  async addFiles(id, files) {
+    await load();
+    const f = lib.folders.find(x => x.id === id), root = f && await resolve(f); if (!root) return 0;
+    const list = lib.files[id] || (lib.files[id] = []), have = new Set(list); let n = 0;
+    for (const full of files) {
+      if (!full) continue;
+      const rel = path.relative(root, full);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      const r = rel.split(path.sep).join('/');
+      if (!have.has(r) && MEDIA_EXT.has(path.extname(r).slice(1).toLowerCase())) { list.push(r); have.add(r); n++; }
+    }
+    if (n) save();
+    return n;
+  },
 };

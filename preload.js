@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('api', {
   read: key => ipcRenderer.invoke('read', key),
   prepare: key => ipcRenderer.invoke('prepare', key),
   ytInfo: url => ipcRenderer.invoke('yt-info', url),
-  ytDownload: (url, dir, name) => ipcRenderer.invoke('yt-download', url, dir, name),
+  ytDownload: (url, folderId, name) => ipcRenderer.invoke('yt-download', url, folderId, name),
   ytCancel: () => ipcRenderer.invoke('yt-cancel'),
   onYtStatus: cb => ipcRenderer.on('yt-status', (_e, t) => cb(t)),
   onYtProgress: cb => ipcRenderer.on('yt-progress', (_e, p) => cb(p)),     // -> Uint8Array

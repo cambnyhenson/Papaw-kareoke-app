@@ -229,8 +229,9 @@ function buildLibrary(){
     for(const g of groups.values()){
       if(g.zip) add(g.zip,'zip',{zip:g.zip});
       if(g.audio && g.cdg) add(g.audio,'mp3g',{audio:g.audio,cdg:g.cdg});
-      else if(g.audio && !g.zip && !g.video) add(g.audio,'audio',{audio:g.audio});
-      if(g.video) add(g.video,'video', g.audio&&!g.cdg ? {video:g.video, audio:g.audio} : {video:g.video});   // video + its own sound file (YouTube songs)
+      else if(g.audio && !g.zip && !(g.video && /\.m4a$/i.test(g.audio))) add(g.audio,'audio',{audio:g.audio});
+      const own = g.audio && !g.cdg && /\.m4a$/i.test(g.audio);   // video + its own .m4a sound file (YouTube songs)
+      if(g.video) add(g.video,'video', own ? {video:g.video, audio:g.audio} : {video:g.video});
     }
   }
   fixSwappedNames();
@@ -432,24 +433,24 @@ $('ytName').onkeydown=e=>{ if(e.key==='Enter') $('ytGo').click(); };
 $('ytGo').onclick=async()=>{
   if(yt.step==='url'){
     const url=$('ytUrl').value.trim(); if(!url) return ytUI('Paste a YouTube link in the box first.');
-    yt.url=url; yt.step='looking'; ytUI('Looking up the video…');
+    yt.url=url; yt.step='looking'; ytUI('Looking up the video…'); const ticket=yt.ticket=(yt.ticket||0)+1;
     try{ const i=await window.api.ytInfo(url);
+      if(ticket!==yt.ticket) return;   // cancelled while it was looking
       yt.step='name'; $('ytName').value=ytName(i.title);
       ytUI('Found: “'+i.title+'”'+(i.duration?' ('+fmt(i.duration)+')':'')+'. Check the name, then click Download.');
       $('ytName').focus(); $('ytName').select();
-    }catch(e){ yt.step='url'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('youtube lookup: '+m); ytUI(/Cancelled/.test(m)?'':'Couldn’t get that video: '+m); }
+    }catch(e){ if(ticket!==yt.ticket) return; yt.step='url'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('youtube lookup: '+m); ytUI(/Cancelled/.test(m)?'':'Couldn’t get that video: '+m); }
     return;
   }
   if(yt.step==='name'){
     const name=$('ytName').value.trim(); if(!name) return ytUI('Type a name for the song, like “Elvis Presley - How Great Thou Art”.');
     const f=ytFolders().find(x=>x.id===$('ytFolder').value) || ytFolders()[0];
     if(!f){ return ytUI('The song drive isn’t plugged in.'); }
-    const sep=f.path.includes('\\')?'\\':'/', dir=f.path.replace(/[\\/]+$/,'')+sep+'YouTube Songs';
     yt.step='downloading'; ytUI('Starting the download…', 0);
     try{
-      const out=await window.api.ytDownload(yt.url, dir, name);
+      const out=await window.api.ytDownload(yt.url, f.id, name);
       ytUI('Adding it to the library…', 100);
-      await rescan(f.id, true);
+      await loadIndex();
       const s=library.get(pathIndex.get(out.toLowerCase()));
       yt.out=s||null; yt.step='done';
       ytUI(s ? '✓ “'+s.name+'” is in the library (in YouTube Songs).' : '✓ Downloaded. It will show up in the library in a moment.', 100);
@@ -457,7 +458,10 @@ $('ytGo').onclick=async()=>{
   }
 };
 $('ytAddTonight').onclick=()=>{ if(yt.out) addToPlaylist(yt.out); $('ytModal').style.display='none'; };
-$('ytCancel').onclick=()=>{ if(yt.step==='looking'||yt.step==='downloading'){ window.api.ytCancel(); return; } $('ytModal').style.display='none'; };
+$('ytCancel').onclick=()=>{
+  if(yt.step==='looking'){ yt.ticket++; window.api.ytCancel(); yt.step='url'; ytUI(''); return; }   // also covers the first-time setup
+  if(yt.step==='downloading'){ window.api.ytCancel(); return; }
+  $('ytModal').style.display='none'; };
 
 /* ================= PLAYLIST (saved automatically) ================= */
 let playlist=[]; try{ playlist=JSON.parse(localStorage.getItem('kp.playlist')||'[]'); }catch(e){}
@@ -777,7 +781,7 @@ async function applyOutput(){
   try{ if(video.setSinkId) await video.setSinkId(id); }catch(e){}
   try{ if(recAudio.setSinkId) await recAudio.setSinkId(id); }catch(e){}
 }
-$('outDev').onchange=()=>{ const o=$('outDev').selectedOptions[0]; window.api.log('info','sound to: '+o.textContent); localStorage.setItem('kp.outLabel', o.value? o.textContent : ''); $('outDev').title='Pick the mixer here'; applyOutput(); };
+$('outDev').onchange=()=>{ const o=$('outDev').selectedOptions[0]; window.api.log('info','sound to: '+o.textContent); localStorage.setItem('kp.outLabel', o.value? o.textContent : ''); $('outDev').title='Pick the mixer here'; applyOutput(); applyMonitor(); };
 if(navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', ()=>{ listOutputs(); listInputs(); listMonitors(); });
 
 /* ================= RECORDING =================
