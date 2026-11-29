@@ -35,12 +35,18 @@ public static class KaraokeStream {
     if ($tao.IsRecorderSupported($r)) { $rec = $r; $name = $n; break }
   }
   if (-not $rec) { Say @{ type = 'status'; burner = $name; reason = 'cannot-burn-cds' }; exit 0 }
-  $ok = $false; try { $ok = $tao.IsCurrentMediaSupported($rec) } catch {}
-  if (-not $ok) { Say @{ type = 'status'; burner = $name; reason = 'no-blank-cd' }; exit 0 }
+  # What's in the drive, so the app can say exactly why it can't burn (no disc / a DVD / already written...)
+  function MediaInfo($err) {
+    $t = $null; $blank = $null
+    try { $d = New-Object -ComObject IMAPI2.MsftDiscFormat2Data; $d.Recorder = $rec; $t = [int]$d.CurrentPhysicalMediaType; $blank = [bool]$d.MediaHeuristicallyBlank } catch { if (-not $err) { $err = $_.Exception.Message } }
+    @{ type = 'status'; burner = $name; reason = 'no-blank-cd'; media = $t; blank = $blank; detail = $err }
+  }
+  $ok = $false; $why = $null; try { $ok = $tao.IsCurrentMediaSupported($rec) } catch { $why = $_.Exception.Message }
+  if (-not $ok) { Say (MediaInfo $why); exit 0 }
   $tao.Recorder = $rec
   $tao.ClientName = 'The Butcher Karaoke'
   if ($Mode -eq 'check') {
-    $free = 0; try { $tao.PrepareMedia(); $free = $tao.FreeSectorsOnMedia; $tao.ReleaseMedia() } catch { Say @{ type = 'status'; burner = $name; reason = 'no-blank-cd' }; exit 0 }
+    $free = 0; try { $tao.PrepareMedia(); $free = $tao.FreeSectorsOnMedia; $tao.ReleaseMedia() } catch { $m = $_.Exception.Message; try { $tao.ReleaseMedia() } catch {}; Say (MediaInfo $m); exit 0 }
     Say @{ type = 'status'; burner = $name; reason = 'ready'; freeSectors = $free }; exit 0
   }
   $files = @(Get-ChildItem -LiteralPath $Dir -Filter '*.pcm' | Sort-Object Name)

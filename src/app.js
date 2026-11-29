@@ -985,13 +985,23 @@ async function burnCheck(){
   const secs=burn.tracks.reduce((s,t)=>s+t.secs,0), need=Math.ceil(secs*SECTORS_PER_SEC)+GAP_SECTORS*burn.tracks.length;
   const r=await window.api.burnCheck();
   if(burn.phase!=='checking'&&burn.phase!=='waiting') return;
-  const plan=burn.tracks.length+' songs · '+mmss(secs);
+  const plan=burn.tracks.length+(burn.tracks.length===1?' song':' songs')+' · '+mmss(secs);
   const msgs={
     'not-windows':['Burning only works on the Windows computer.',''],
     'no-burner':['No CD burner found.','Plug in the USB DVD burner, wait a few seconds, then click Check again.'],
     'cannot-burn-cds':['This drive can’t burn music CDs.','The drive '+(r.burner||'')+' can read discs but not write CDs.'],
     'no-blank-cd':['Put a blank CD-R in the burner.','Found the burner'+(r.burner?' ('+r.burner+')':'')+'. Press its button to open the tray, put in a blank CD-R, close it, and wait a few seconds. This CD will be '+plan+'.'],
   };
+  // say exactly what's wrong with the disc that's in there (IMAPI media types: 1 CD-ROM, 2 CD-R, 3 CD-RW, 4+ DVD/Blu-ray)
+  if(r.reason==='no-blank-cd' && r.media!=null && r.media!==0){
+    const m=r.media, put=' Take it out and put in a blank CD-R. This CD will be '+plan+'.';
+    msgs['no-blank-cd'] = m===1 ? ['That’s a finished CD, not a blank one.', 'Store-bought and already-burned CDs can’t be written to.'+put]
+      : m===2 && r.blank===false ? ['This CD-R has already been used.', 'A CD-R can only be burned once.'+put]
+      : m===3 && r.blank===false ? ['This is a CD-RW with something already on it.', 'Use a blank CD-R (CD-RWs don’t play in many car stereos).'+put]
+      : m>=4 ? ['That’s a DVD, not a CD.', 'Music CDs have to be burned on a CD-R.'+put]
+      : ['The burner can’t use this disc.', (r.detail?'Windows says: '+r.detail+'.':'')+put];
+  }
+  if(r.reason==='no-blank-cd') window.api.log('info','burn check: '+JSON.stringify(r));
   if(r.type==='error'){ burn.phase='waiting'; burnUI('Couldn’t talk to the burner.', r.message+'  Click Check again.', 0, false); return; }
   if(r.reason!=='ready'){ burn.phase='waiting'; const [s,d]=msgs[r.reason]||['Not ready.','']; burnUI(s,d,0,false); return; }
   if(r.freeSectors && need>r.freeSectors){ burn.phase='waiting';
