@@ -58,9 +58,8 @@ jobs:
         env:
           APP_EXE: dist/win-unpacked/The Butcher Karaoke.exe
         run: node test/ci-smoke.mjs
-      # WMA songs use Windows' own decoder, which server editions may not have: report, don't block.
+      # WMA songs use Windows' own decoder (Media Foundation); a broken WMA path blocks the release too.
       - name: WMA playback check
-        continue-on-error: true
         shell: bash
         env:
           APP_EXE: dist/win-unpacked/The Butcher Karaoke.exe
