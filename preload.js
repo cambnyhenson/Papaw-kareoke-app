@@ -14,7 +14,12 @@ contextBridge.exposeInMainWorld('api', {
   sppImport: () => ipcRenderer.invoke('spp-import'),
   sppNames: () => ipcRenderer.invoke('spp-names'),
   read: key => ipcRenderer.invoke('read', key),
-  prepare: key => ipcRenderer.invoke('prepare', key),     // -> Uint8Array
+  prepare: key => ipcRenderer.invoke('prepare', key),
+  ytInfo: url => ipcRenderer.invoke('yt-info', url),
+  ytDownload: (url, dir, name) => ipcRenderer.invoke('yt-download', url, dir, name),
+  ytCancel: () => ipcRenderer.invoke('yt-cancel'),
+  onYtStatus: cb => ipcRenderer.on('yt-status', (_e, t) => cb(t)),
+  onYtProgress: cb => ipcRenderer.on('yt-progress', (_e, p) => cb(p)),     // -> Uint8Array
   hasTV: () => ipcRenderer.invoke('has-tv'),
   version: () => ipcRenderer.invoke('version'),
   onUpdateReady: cb => ipcRenderer.on('update-ready', (_e, v) => cb(v)),

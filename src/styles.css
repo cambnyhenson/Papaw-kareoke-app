@@ -165,3 +165,7 @@ button.backup.bad{border-color:var(--red);color:var(--red)}
   .preview{width:176px;height:99px}
 }
 #btnStretch.active{background:#111;color:#FFF;border-color:#111}
+
+button.sort.yt{border-color:var(--red);color:var(--red);font-weight:700}
+#ytModal input[type=text]{width:100%;box-sizing:border-box;font-size:18px;padding:10px;margin-top:6px}
+#ytFill{background:var(--red)}

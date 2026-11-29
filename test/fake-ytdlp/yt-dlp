@@ -1,0 +1,10 @@
+#!/bin/bash
+# Stand-in for yt-dlp used by test/youtube.mjs: answers -J with a karaoke-style title and "downloads"
+# the test video (video-only mp4) and sound (m4a) with progress lines. FAKE_YT_FAIL=1 makes it fail.
+here="$(cd "$(dirname "$0")" && pwd)"; fmt=""; out=""; json=0
+while [ $# -gt 0 ]; do case "$1" in -J) json=1;; -f) fmt="$2"; shift;; -o) out="$2"; shift;; esac; shift; done
+if [ -n "$FAKE_YT_FAIL" ]; then echo "ERROR: [youtube] abc: Video unavailable" >&2; exit 1; fi
+if [ $json = 1 ]; then echo '{"id":"abc","title":"Test Artist - Tube Song (Karaoke Version) | KaraFun","channel":"KaraFun","duration":5}'; exit 0; fi
+case "$fmt" in ba*) src="$here/audio.m4a"; ext=m4a;; *) src="$here/video.mp4"; ext=mp4;; esac
+for p in 10.0 35.5 70.2 100.0; do echo "[download]  $p% of 1.00MiB at 1.00MiB/s ETA 00:01"; sleep 0.2; done
+cp "$src" "${out/\%(ext)s/$ext}"

@@ -159,6 +159,14 @@ app.on('child-process-gone', (_e, d) => log('warn', 'helper process gone:', d));
 /* ---------- recordings and CD projects (Documents\Karaoke Recordings) ---------- */
 const recs = require('./recordings');
 const wma = require('./wma');
+const youtube = require('./youtube');
+const ytSend = (e, ch, v) => { try { e.sender.send(ch, v); } catch {} };
+ipcMain.handle('yt-info', (e, url) => youtube.info(url, t => ytSend(e, 'yt-status', t)));
+ipcMain.handle('yt-download', async (e, url, dir, name) => {
+  const out = await youtube.download(url, dir, name, p => ytSend(e, 'yt-progress', p));
+  log('info', 'youtube: saved', out); return out;
+});
+ipcMain.handle('yt-cancel', () => youtube.cancel());
 const recLog = (what, p) => p.then(r => { log('info', 'recordings:', what); return r; });
 ipcMain.handle('rec-save', (_e, title, bytes, project) => recLog('saved ' + title, recs.save(title, bytes, project)));
 ipcMain.handle('rec-list', (_e, project) => recs.list(project || null));

@@ -229,8 +229,8 @@ function buildLibrary(){
     for(const g of groups.values()){
       if(g.zip) add(g.zip,'zip',{zip:g.zip});
       if(g.audio && g.cdg) add(g.audio,'mp3g',{audio:g.audio,cdg:g.cdg});
-      else if(g.audio && !g.zip) add(g.audio,'audio',{audio:g.audio});
-      if(g.video) add(g.video,'video',{video:g.video});
+      else if(g.audio && !g.zip && !g.video) add(g.audio,'audio',{audio:g.audio});
+      if(g.video) add(g.video,'video', g.audio&&!g.cdg ? {video:g.video, audio:g.audio} : {video:g.video});   // video + its own sound file (YouTube songs)
     }
   }
   fixSwappedNames();
@@ -391,6 +391,73 @@ function doSearch(){
   else box.appendChild(frag);
 }
 let st; $('q').oninput=()=>{ clearTimeout(st); st=setTimeout(doSearch,150); };
+
+/* ================= ADD FROM YOUTUBE =================
+   Paste a link -> look it up -> confirm the name -> download into "<song drive>\YouTube Songs" -> in the library. */
+const yt={ step:'url', url:'', out:null, busy:false };
+function ytName(title){   // "Elvis Presley - How Great Thou Art (Karaoke Version) | KaraFun" -> "Elvis Presley - How Great Thou Art"
+  let t=String(title||'').split(/\s+[|│｜]\s+/)[0];
+  t=t.replace(/[(\[{][^)\]}]*\b(karaoke|instrumental|lyrics?|version|backing|hd|4k|official|minus ?one|no vocals?|sing ?along|kj|key)\b[^)\]}]*[)\]}]/gi,'');
+  t=t.replace(/\b(karaoke version|karaoke|instrumental|with lyrics|lyrics|no vocals|backing track)\b/gi,'');
+  return t.replace(/\s*[-–—:]\s*$/,'').replace(/^\s*[-–—:]\s*/,'').replace(/\s[-–—]\s/g,' - ').replace(/\s{2,}/g,' ').trim();
+}
+function ytFolders(){ return folders.filter(f=>f.online && f.path); }
+function ytUI(status, pct){
+  const s=yt.step;
+  $('ytStatus').textContent=status||''; $('ytFill').style.width=(pct||0)+'%';
+  $('ytUrl').disabled = s!=='url'; $('ytNameRow').style.display = s==='name'||s==='downloading'||s==='done' ? '' : 'none';
+  $('ytName').disabled = s!=='name'; $('ytFolder').disabled = s==='downloading'||s==='done'||s==='looking';
+  $('ytGo').style.display = s==='done' ? 'none' : ''; $('ytGo').disabled = s==='looking'||s==='downloading';
+  $('ytGo').textContent = s==='url'||s==='looking' ? 'Look It Up' : 'Download';
+  $('ytAddTonight').style.display = s==='done' ? '' : 'none';
+  $('ytCancel').textContent = s==='looking'||s==='downloading' ? 'Cancel' : 'Close';
+}
+function openYT(){
+  const fs=ytFolders();
+  if(!fs.length) return toast('Plug in the song drive first. YouTube songs are saved onto it.', 6000);
+  const sel=$('ytFolder'); sel.innerHTML=''; const want=localStorage.getItem('kp.ytFolder');
+  for(const f of fs){ const o=document.createElement('option'); o.value=f.id; o.textContent=(f.label||f.name)+' › YouTube Songs'; sel.appendChild(o); }
+  if(fs.some(f=>f.id===want)) sel.value=want;
+  $('ytRowFolder').style.display = fs.length>1 ? '' : 'none';
+  Object.assign(yt,{step:'url', url:'', out:null}); $('ytUrl').value=''; $('ytName').value='';
+  ytUI('');
+  $('ytModal').style.display='flex'; $('ytUrl').focus();
+}
+$('btnYT').onclick=openYT;
+$('ytFolder').onchange=e=>localStorage.setItem('kp.ytFolder', e.target.value);
+window.api.onYtStatus(t=>{ if(yt.step==='looking') ytUI(t); });
+window.api.onYtProgress(p=>{ if(yt.step==='downloading') ytUI('Downloading… '+Math.round(p)+'%', p); });
+$('ytUrl').onkeydown=e=>{ if(e.key==='Enter') $('ytGo').click(); };
+$('ytName').onkeydown=e=>{ if(e.key==='Enter') $('ytGo').click(); };
+$('ytGo').onclick=async()=>{
+  if(yt.step==='url'){
+    const url=$('ytUrl').value.trim(); if(!url) return ytUI('Paste a YouTube link in the box first.');
+    yt.url=url; yt.step='looking'; ytUI('Looking up the video…');
+    try{ const i=await window.api.ytInfo(url);
+      yt.step='name'; $('ytName').value=ytName(i.title);
+      ytUI('Found: “'+i.title+'”'+(i.duration?' ('+fmt(i.duration)+')':'')+'. Check the name, then click Download.');
+      $('ytName').focus(); $('ytName').select();
+    }catch(e){ yt.step='url'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('youtube lookup: '+m); ytUI(/Cancelled/.test(m)?'':'Couldn’t get that video: '+m); }
+    return;
+  }
+  if(yt.step==='name'){
+    const name=$('ytName').value.trim(); if(!name) return ytUI('Type a name for the song, like “Elvis Presley - How Great Thou Art”.');
+    const f=ytFolders().find(x=>x.id===$('ytFolder').value) || ytFolders()[0];
+    if(!f){ return ytUI('The song drive isn’t plugged in.'); }
+    const sep=f.path.includes('\\')?'\\':'/', dir=f.path.replace(/[\\/]+$/,'')+sep+'YouTube Songs';
+    yt.step='downloading'; ytUI('Starting the download…', 0);
+    try{
+      const out=await window.api.ytDownload(yt.url, dir, name);
+      ytUI('Adding it to the library…', 100);
+      await rescan(f.id, true);
+      const s=library.get(pathIndex.get(out.toLowerCase()));
+      yt.out=s||null; yt.step='done';
+      ytUI(s ? '✓ “'+s.name+'” is in the library (in YouTube Songs).' : '✓ Downloaded. It will show up in the library in a moment.', 100);
+    }catch(e){ yt.step='name'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('youtube download: '+m); ytUI(/Cancelled/.test(m)?'Download cancelled.':'The download didn’t work: '+m, 0); }
+  }
+};
+$('ytAddTonight').onclick=()=>{ if(yt.out) addToPlaylist(yt.out); $('ytModal').style.display='none'; };
+$('ytCancel').onclick=()=>{ if(yt.step==='looking'||yt.step==='downloading'){ window.api.ytCancel(); return; } $('ytModal').style.display='none'; };
 
 /* ================= PLAYLIST (saved automatically) ================= */
 let playlist=[]; try{ playlist=JSON.parse(localStorage.getItem('kp.playlist')||'[]'); }catch(e){}
@@ -595,8 +662,8 @@ async function playItem(it){
     } else {
       kind='video'; const bytes=await readFile(s.video);
       videoUrl=URL.createObjectURL(new Blob([bytes])); video.src=videoUrl;
-      try{ buf=await decode(bytes); video.muted=true; }
-      catch(e){ videoAudio='element'; video.muted=false; }
+      try{ buf=await decode(s.audio ? await readFile(s.audio) : bytes); video.muted=true; }   // sound from its own file (YouTube songs) or from the video
+      catch(e){ if(s.audio) throw e; videoAudio='element'; video.muted=false; }
       if(video.readyState<1) await new Promise((res,rej)=>{ video.onloadedmetadata=res; video.onerror=()=>rej(new Error('This video format can’t be played')); });
     }
     if(token!==loadToken) return;   // another song was picked while this one loaded
@@ -676,7 +743,7 @@ $('keyUp').onclick=()=>changeKey(1); $('keyDown').onclick=()=>changeKey(-1);
 $('tempoUp').onclick=()=>changeTempo(5); $('tempoDown').onclick=()=>changeTempo(-5);
 
 const typing = t => t && (t.tagName==='TEXTAREA' || t.tagName==='SELECT' || t.isContentEditable || (t.tagName==='INPUT' && t.type==='text'));
-const MODALS=['foldersModal','reportModal','guideModal','chooseModal','nameModal','burnModal'];
+const MODALS=['foldersModal','reportModal','guideModal','chooseModal','nameModal','burnModal','ytModal'];
 const modalOpen = () => MODALS.some(id=>$(id).style.display!=='none');
 const shown = id => $(id).style.display!=='none';
 document.addEventListener('keydown',e=>{
@@ -684,6 +751,7 @@ document.addEventListener('keydown',e=>{
     if(shown('nameModal')) return;                          // the name box handles Escape itself
     if(shown('chooseModal')) return $('chooseCancel').click(); // so the waiting choice is cancelled properly
     if(shown('burnModal')) return $('burnClose').click();      // refuses while a CD is being written
+    if(shown('ytModal')) return $('ytCancel').click();         // cancels a download in progress first
     for(const id of ['foldersModal','reportModal','guideModal','mixPanel']) $(id).style.display='none'; return; }
   if(e.key==='F1'){ e.preventDefault(); openGuide(); return; }
   if(typing(e.target) || modalOpen()) return;

@@ -33,7 +33,7 @@
       <div id="libView" class="view">
       <div class="search">
         <input type="text" id="q" placeholder="Search by song or artist…" autocomplete="off">
-        <div class="searchbar views"><button class="sort active" id="viewAll">All Songs</button><button class="sort" id="viewFav">★ Favorites</button><button class="sort" id="viewRecent" title="Songs sung lately, newest first">🕘 Recent</button><button class="sort" id="viewDup" title="Songs you have more than one copy of">Duplicates</button></div>
+        <div class="searchbar views"><button class="sort active" id="viewAll">All Songs</button><button class="sort" id="viewFav">★ Favorites</button><button class="sort" id="viewRecent" title="Songs sung lately, newest first">🕘 Recent</button><button class="sort" id="viewDup" title="Songs you have more than one copy of">Duplicates</button><span class="sp"></span><button class="sort yt" id="btnYT" title="Paste a YouTube link to add that karaoke video to the library">▶ Add from YouTube</button></div>
         <div class="searchbar"><div class="count" id="count"></div><span class="sp"></span>Sort:
           <button class="sort" id="sortArtist">Artist</button><button class="sort" id="sortTitle">Title</button></div>
       </div>
@@ -145,7 +145,7 @@
     </div>
     <nav class="toc" id="guideToc">
       <a href="#g-start">Getting started</a><a href="#g-songs">Song folders and the drive</a><a href="#g-search">Finding songs</a>
-      <a href="#g-sing">Singing a song</a><a href="#g-key">Key and speed</a><a href="#g-playlists">Saved playlists</a>
+      <a href="#g-sing">Singing a song</a><a href="#g-key">Key and speed</a><a href="#g-youtube">Songs from YouTube</a><a href="#g-playlists">Saved playlists</a>
       <a href="#g-tv">The TV screen</a><a href="#g-record">Recording</a><a href="#g-recordings">Listening to recordings</a>
       <a href="#g-projects">Projects and CDs</a><a href="#g-backup">Backup</a><a href="#g-problems">If something goes wrong</a><a href="#g-updates">Updates</a>
       <a href="#g-keys">Bigger text and shortcuts</a>
@@ -201,6 +201,15 @@
 <p><b>Speed:</b> press <b>+</b> or <b>−</b> next to <b>Speed</b> to make the song a little faster or slower (5% at a time, from 80% to 120%). The key stays the same, and the words on the TV keep up.</p>
 <p>Both are <b>remembered for that song</b>: the next time it's added, it comes up in the same key and speed. Tonight's Playlist shows them as <b>Key +2</b> or <b>Speed 90%</b>; <b>0</b> and <b>100%</b> are the original.</p>
 <p>A few video songs can't change key or speed; the buttons are greyed out for those.</p></section>
+
+<section id="g-youtube"><h4>Adding a song from YouTube</h4>
+<ol>
+<li>On YouTube, find the karaoke video and copy its link (click the address at the top and copy it, or click <b>Share</b> then <b>Copy</b>).</li>
+<li>In the app, click <b>▶ Add from YouTube</b> above the song list, paste the link into the box, and click <b>Look It Up</b>.</li>
+<li>Check the <b>Song name</b> (Artist - Title) and fix it if needed, then click <b>Download</b>. A bar shows how far along it is; most songs take under a minute.</li>
+<li>When it says it's in the library, click <b>Add to Tonight's Playlist</b>, or find it later by searching like any other song.</li>
+</ol>
+<p>The songs are saved on the song drive in a folder called <b>YouTube Songs</b>, so they work without the internet afterwards, and key change, speed and recording all work on them. The song drive has to be plugged in, and the computer needs internet while downloading. The very first time, the app also downloads its YouTube helper, which takes a little longer. If a video won't download, the box says why; some videos are blocked from downloading.</p></section>
 
 <section id="g-playlists"><h4>Saved playlists</h4>
 <p>A saved playlist is a list of songs to use again, like <i>Elvis</i>, <i>E Gospel</i> or <i>Merle Hag</i>. Click the <b>Playlists</b> tab (next to Song Library).</p>
@@ -332,6 +341,20 @@
     <label class="chk mrow"><input type="checkbox" id="burnLevel" checked> Even out the volume, so every song plays about as loud as the others (recommended)</label>
     <div class="mrow" style="justify-content:flex-end">
       <button id="burnCheck">Check again</button><button id="burnClose">Close</button><button class="primary" id="burnGo" disabled>Burn CD</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="ytModal" style="display:none">
+  <div class="box" style="width:min(680px,94vw)" role="dialog" aria-labelledby="ytTitle">
+    <h3 id="ytTitle">▶ Add a song from YouTube</h3>
+    <p class="mhelp">On YouTube, open the karaoke video, copy its address (the link at the top, or Share › Copy), and paste it here.</p>
+    <input type="text" id="ytUrl" placeholder="Paste the YouTube link here" autocomplete="off">
+    <div id="ytNameRow" style="display:none"><label class="mrow" for="ytName"><b>Song name</b> (Artist - Title):</label><input type="text" id="ytName" maxlength="120" autocomplete="off"></div>
+    <div class="mrow" id="ytRowFolder">Save to: <select id="ytFolder"></select></div>
+    <div class="bigbar"><div id="ytFill"></div></div>
+    <div class="mhelp" id="ytStatus"></div>
+    <div class="mrow" style="justify-content:flex-end">
+      <button id="ytCancel">Close</button><button id="ytAddTonight">Add to Tonight’s Playlist</button><button class="primary" id="ytGo">Look It Up</button>
     </div>
   </div>
 </div>
