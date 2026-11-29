@@ -247,6 +247,7 @@
 </ul>
 <p>If the bar turns <b>red</b> and says <b>no microphone was heard</b>, the recording has music but no voice. Check that the mic is on, the mixer's USB cable is plugged in, and the bar next to <b>Record from:</b> moves when someone talks. Then click <b>↺ Sing It Again</b>.</p>
 <p>The app builds the recording from the <b>mic</b> (from the mixer) plus a <b>clean copy of the music</b>, in the key that was picked.</p>
+<p><b>Checking the mix before recording:</b> plug headphones into the computer, open <b>🎚 Rec Mix</b>, and next to <b>🎧 Listen on</b> pick the headphones (usually "Headphones" or "Speakers (Realtek)"; not the mixer). While he sings a practice run, the headphones play exactly what a recording would sound like, so the Mic and Music faders can be set by ear. The room still hears the mixer as normal. <b>🎧 Volume</b> only changes the headphones. It's off each time the app opens.</p>
 <p><b>Voice too quiet or too loud?</b> Click <b>🎚 Rec Mix</b> next to REC. Move <b>🎤 Mic</b> up to make the voice louder, or <b>🎵 Music</b> down to make the music quieter. These only change the recording, not what the room hears, and they're remembered. <b>Reset to normal</b> puts them back. If the voice sounds a little ahead of or behind the music, move <b>⏱ Timing</b> a small step and try again.</p>
 <p>New recordings go into <b>Documents › Karaoke Recordings</b>, named with the song and the date, unless a project is picked next to <b>New recordings go to:</b> (see Projects and CDs).</p></section>
 
@@ -316,6 +317,9 @@
   <div class="fader"><label for="mixSync">⏱ Timing</label><input type="range" id="mixSync" min="-300" max="300" step="10"><span id="mixSyncVal"></span></div>
   <p class="mhelp">Leave Timing at 0 unless the voice sounds ahead of or behind the music in recordings.</p>
   <div class="fader"><label>Recording level</label><div class="mmeter big"><div id="mixMeterFill"></div></div></div>
+  <div class="fader"><label for="monDev">🎧 Listen on</label><select id="monDev" title="Plug headphones into the computer and pick them here to hear the recording mix"></select></div>
+  <div class="fader"><label for="monVol">🎧 Volume</label><input type="range" id="monVol" min="0" max="100" step="5"><span id="monVolVal"></span></div>
+  <p class="mhelp" id="monNote"></p>
   <div class="mrow" style="justify-content:flex-end"><button id="btnMixReset">Reset to normal</button></div>
 </div>
 <div class="modal" id="nameModal" style="display:none">

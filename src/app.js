@@ -778,7 +778,7 @@ async function applyOutput(){
   try{ if(recAudio.setSinkId) await recAudio.setSinkId(id); }catch(e){}
 }
 $('outDev').onchange=()=>{ const o=$('outDev').selectedOptions[0]; window.api.log('info','sound to: '+o.textContent); localStorage.setItem('kp.outLabel', o.value? o.textContent : ''); $('outDev').title='Pick the mixer here'; applyOutput(); };
-if(navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', ()=>{ listOutputs(); listInputs(); });
+if(navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', ()=>{ listOutputs(); listInputs(); listMonitors(); });
 
 /* ================= RECORDING =================
    The mixer sends only the mic over USB. The recording is mixed here: mic (Mic fader) + the song
@@ -822,6 +822,7 @@ async function openInput(){
   rec.musicDelay.connect(rec.node, 0, 1);   // the song alone, to trim silence by the music
   rec.src.connect(rec.node, 0, 2);          // the mic alone, to check a voice was recorded
   rec.mixAnalyser=ctx.createAnalyser(); rec.mixAnalyser.fftSize=1024; rec.limiter.connect(rec.mixAnalyser);
+  rec.monDest=ctx.createMediaStreamDestination(); rec.limiter.connect(rec.monDest); applyMonitor();   // headphones (Rec Mix panel)
   try{ rec.inLatency=rec.stream.getAudioTracks()[0].getSettings().latency||0; }catch(e){ rec.inLatency=0; }
   applyRecMix();
   rec.mute=ctx.createGain(); rec.mute.gain.value=0; rec.node.connect(rec.mute); rec.mute.connect(ctx.destination); // keeps it running, silent
@@ -834,7 +835,7 @@ function closeInput(){
     rec.micGain&&rec.micGain.disconnect(); rec.musicGain&&rec.musicGain.disconnect(); rec.limiter&&rec.limiter.disconnect();
     if(rec.musicDelay){ try{ engine.pre.disconnect(rec.musicDelay); }catch(e){} rec.musicDelay.disconnect(); } }catch(e){}
   if(rec.stream) rec.stream.getTracks().forEach(t=>t.stop());
-  rec.stream=rec.src=rec.node=rec.analyser=rec.mute=rec.micGain=rec.musicGain=rec.musicDelay=rec.limiter=rec.mixAnalyser=null;
+  rec.stream=rec.src=rec.node=rec.analyser=rec.mute=rec.micGain=rec.musicGain=rec.musicDelay=rec.limiter=rec.mixAnalyser=rec.monDest=null; applyMonitor();
 }
 
 /* Silence trimming: nothing is kept until the song (or a clearly heard voice) starts, plus a short
@@ -968,6 +969,32 @@ function recTick(){
     $('micMeterFill').style.width=Math.min(100, rec.level*100)+'%'; $('micMeterFill').style.background=col(rec.level);
   }
 }
+
+/* Headphones: hear the recording mix live (exactly what will be saved), on a second sound output such as
+   the computer's own headphone jack, while the room keeps hearing the mixer. Off every time the app opens. */
+const monAudio=new Audio(); monAudio.autoplay=true;
+async function listMonitors(){
+  const sel=$('monDev'), before=sel.value;
+  let devs=[]; try{ devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput' && d.deviceId!=='default' && d.deviceId!=='communications'); }catch(e){}
+  sel.innerHTML='<option value="">Off</option>';
+  for(const d of devs){ const o=document.createElement('option'); o.value=d.deviceId; o.textContent=d.label||'Sound device'; sel.appendChild(o); }
+  sel.value = devs.some(d=>d.deviceId===before) ? before : '';
+  if(before && !sel.value) applyMonitor();   // the headphones' device went away
+}
+async function applyMonitor(){
+  const id=$('monDev').value;
+  if(!id || !rec.monDest){ monAudio.pause(); monAudio.srcObject=null; $('monNote').textContent = id&&!rec.monDest ? 'Pick the mixer under “Record from” first.' : ''; return; }
+  try{
+    if(monAudio.sinkId!==id) await monAudio.setSinkId(id);
+    if(monAudio.srcObject!==rec.monDest.stream) monAudio.srcObject=rec.monDest.stream;
+    monAudio.volume=$('monVol').value/100; await monAudio.play();
+    $('monNote').textContent = id===$('outDev').value ? '⚠ That’s where the room sound goes. Pick the headphones instead.' : 'You’re hearing exactly what a recording would sound like.';
+  }catch(e){ $('monNote').textContent='Couldn’t play on that device: '+errText(e); }
+}
+$('monDev').onchange=()=>{ window.api.log('info','headphones: '+$('monDev').selectedOptions[0].textContent); applyMonitor(); };
+$('monVol').value=localStorage.getItem('kp.monVol')||80; $('monVolVal').textContent=$('monVol').value+'%';
+$('monVol').oninput=e=>{ monAudio.volume=e.target.value/100; $('monVolVal').textContent=e.target.value+'%'; localStorage.setItem('kp.monVol',e.target.value); };
+listMonitors();
 
 /* Recording mix panel: Mic and Music faders (recording only), plus timing */
 const recMix={ mic:+(localStorage.getItem('kp.recMic')||150), music:+(localStorage.getItem('kp.recMusic')||60), sync:+(localStorage.getItem('kp.recSync')||0) };
