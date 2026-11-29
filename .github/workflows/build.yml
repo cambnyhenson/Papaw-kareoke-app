@@ -58,6 +58,13 @@ jobs:
         env:
           APP_EXE: dist/win-unpacked/The Butcher Karaoke.exe
         run: node test/ci-smoke.mjs
+      # WMA songs use Windows' own decoder, which server editions may not have: report, don't block.
+      - name: WMA playback check
+        continue-on-error: true
+        shell: bash
+        env:
+          APP_EXE: dist/win-unpacked/The Butcher Karaoke.exe
+        run: node test/wma.mjs
       - name: Check build output
         shell: bash
         run: ls -la dist && test -f dist/latest.yml && cat dist/latest.yml

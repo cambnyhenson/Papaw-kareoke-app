@@ -6,7 +6,7 @@ const fs = require('fs/promises');
 const fss = require('fs');
 const { execFile } = require('child_process');
 
-const MEDIA_EXT = new Set(['zip', 'cdg', 'mp3', 'm4a', 'wav', 'ogg', 'flac', 'mp4', 'm4v', 'webm', 'mkv', 'mov']);
+const MEDIA_EXT = new Set(['zip', 'cdg', 'mp3', 'm4a', 'wav', 'ogg', 'flac', 'wma', 'mp4', 'm4v', 'webm', 'mkv', 'mov']);
 const isWin = process.platform === 'win32';
 const indexFile = () => path.join(app.getPath('userData'), 'library.json');
 

@@ -13,7 +13,8 @@ contextBridge.exposeInMainWorld('api', {
   sppFound: () => ipcRenderer.invoke('spp-found'),
   sppImport: () => ipcRenderer.invoke('spp-import'),
   sppNames: () => ipcRenderer.invoke('spp-names'),
-  read: key => ipcRenderer.invoke('read', key),     // -> Uint8Array
+  read: key => ipcRenderer.invoke('read', key),
+  prepare: key => ipcRenderer.invoke('prepare', key),     // -> Uint8Array
   hasTV: () => ipcRenderer.invoke('has-tv'),
   version: () => ipcRenderer.invoke('version'),
   onUpdateReady: cb => ipcRenderer.on('update-ready', (_e, v) => cb(v)),

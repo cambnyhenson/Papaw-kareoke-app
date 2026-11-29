@@ -21,6 +21,7 @@
       "library.js",
       "burner.js",
       "recordings.js",
+      "wma.js",
       "playlists.js",
       "report.json",
       "reports.js",

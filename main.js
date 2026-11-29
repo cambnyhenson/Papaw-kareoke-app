@@ -128,8 +128,11 @@ ipcMain.handle('read', async (_e, key) => {
   const full = await library.fullPath(key);
   const st = await fs.stat(full);
   if (st.size > 1.5 * 1024 ** 3) throw new Error('This file is too big to play (' + (st.size / 1024 ** 3).toFixed(1) + ' GB)');
+  if (/\.wma$/i.test(full)) { const t = Date.now(), wav = await wma.toWav(full); log('info', 'wma ready in', Date.now() - t, 'ms:', path.basename(full)); return fs.readFile(wav); }
   return fs.readFile(full);
 });
+// get a WMA song converted ahead of time (the next song on the list), so it starts straight away
+ipcMain.handle('prepare', async (_e, key) => { const full = await library.fullPath(key); if (/\.wma$/i.test(full)) await wma.toWav(full); return true; });
 
 /* ---------- logging & problem reports ---------- */
 ipcMain.handle('log', (_e, level, msg) => log(level, msg));
@@ -155,6 +158,7 @@ app.on('child-process-gone', (_e, d) => log('warn', 'helper process gone:', d));
 
 /* ---------- recordings and CD projects (Documents\Karaoke Recordings) ---------- */
 const recs = require('./recordings');
+const wma = require('./wma');
 const recLog = (what, p) => p.then(r => { log('info', 'recordings:', what); return r; });
 ipcMain.handle('rec-save', (_e, title, bytes, project) => recLog('saved ' + title, recs.save(title, bytes, project)));
 ipcMain.handle('rec-list', (_e, project) => recs.list(project || null));

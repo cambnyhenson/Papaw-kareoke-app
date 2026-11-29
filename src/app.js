@@ -174,7 +174,7 @@ async function readZip(bytes){
 /* ================= LIBRARY =================
    The app keeps a saved index of every song folder (in the main process), so it opens
    instantly, then rescans connected folders in the background. Songs stay where they are. */
-const AUDIO=['mp3','m4a','wav','ogg','flac'], VIDEO=['mp4','m4v','webm','mkv','mov'];
+const AUDIO=['mp3','m4a','wav','ogg','flac','wma'], VIDEO=['mp4','m4v','webm','mkv','mov'];
 let library=new Map();   // key ("folderId|relative/path") -> song
 let libList=[];
 let folders=[];          // [{id,name,label,path,online,count}]
@@ -577,7 +577,8 @@ async function playItem(it){
   if(!s.online){ toast('That song is on a drive that isn’t plugged in.'); return; }
   stopSong(true);
   const token=++loadToken;
-  busy(true,'Loading '+s.name+'…');
+  const isWma=/\.wma$/i.test(s.audio||'');
+  busy(true,'Loading '+s.name+'…'+(isWma?' (WMA songs take a few seconds the first time)':''));
   window.api.log('info', 'play: '+s.name+' ['+s.type+'] key '+it.key+' — '+s.path);
   try{
     let buf=null, cdgBytes=null, kind='cdg', videoAudio='engine';
@@ -609,11 +610,12 @@ async function playItem(it){
     updateKeyUI(); renderPlaylist();
     busy(false);
     play();
+    const n=nextItem(), ns=n&&songOf(n); if(ns && ns.online && /\.wma$/i.test(ns.audio||'')) window.api.prepare(ns.audio).catch(()=>{});   // get the next WMA ready
   }catch(e){
     if(token!==loadToken) return;
     busy(false); song=null; currentId=null; rec.redoOf=null; renderPlaylist();
     window.api.log('error', 'could not play '+s.path+': '+(e&&e.stack||e));
-    toast('Could not play "'+s.name+'": '+e.message, 6000);
+    toast('Could not play "'+s.name+'": '+errText(e), 6000);
   }
 }
 function usesElement(){ return song && song.kind==='video' && song.videoAudio==='element'; }
