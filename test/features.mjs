@@ -87,6 +87,24 @@ const lv = await pg.evaluate(async()=>{
   return {off:+off.toFixed(3), on:+on.toFixed(3)};
 });
 check('CD leveling brings the track to about 0.15', Math.abs(lv.on-0.15)<0.03, lv);
+// --- song leveling
+const lvl = await pg.evaluate(()=>{
+  const ctx=__kp.engine.ensure(), sr=ctx.sampleRate;
+  const mk=(amp,spike)=>{ const b=ctx.createBuffer(2,sr*6,sr); for(let c=0;c<2;c++){ const d=b.getChannelData(c); for(let i=0;i<d.length;i++) d[i]=amp*Math.sin(2*Math.PI*220*i/sr); if(spike) for(let i=0;i<d.length;i+=sr) d[i]=spike; } return b; };
+  const out={}; for(const [name,amp,spike] of [['veryQuiet',0.02,0],['quiet',0.1,0],['normal',0.25,0],['loud',0.8,0],['quietWithPeaks',0.1,0.95]]){
+    const r=__kp.songLevel(mk(amp,spike)); out[name]={gain:+r.gain.toFixed(2), after:+(r.rms*r.gain).toFixed(3), peakAfter:+(Math.max(amp,spike)*r.gain).toFixed(2)}; }
+  return out; });
+const near = v => Math.abs(v-0.16) < 0.02;
+check('leveling: quiet, normal and loud songs come out about equally loud', near(lvl.quiet.after) && near(lvl.normal.after) && near(lvl.loud.after), lvl);
+check('leveling: very quiet song gets the most boost allowed (+9 dB), nothing more', lvl.veryQuiet.gain===2.8, lvl.veryQuiet);
+check('leveling: never pushed past full scale (no clipping)', Object.values(lvl).every(x=>x.peakAfter<=0.99), lvl.quietWithPeaks);
+await search('loose song'); await pg.click('#results .row button.add');
+await pg.click('#playlist .row:last-child button[title="Sing this song now"]'); await pg.waitForTimeout(800);
+const on = await pg.evaluate(()=>({pre:__kp.engine.pre.gain.value, level:__kp.song().level}));
+await pg.click('#norm'); const off = await pg.evaluate(()=>__kp.engine.pre.gain.value);
+await pg.click('#norm'); const back = await pg.evaluate(()=>__kp.engine.pre.gain.value);
+await pg.click('#btnStop');
+check('leveling applies to the playing song, and the checkbox turns it off/on live', Math.abs(on.pre-on.level)<1e-6 && off===1 && Math.abs(back-on.level)<1e-6, {on, off, back});
 check('no page errors', errors.length===0, errors);
 await pg.screenshot({path:'/home/claude/features.png'});
 await app.close();

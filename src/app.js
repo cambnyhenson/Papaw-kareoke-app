@@ -20,14 +20,14 @@ function busy(on, text='Loading…'){ $('busy').textContent=text; $('busy').styl
    Plays through the normal Windows sound path (shared mode). Windows converts
    to whatever sample rate the mixer runs at, so 44.1k vs 48k never matters. */
 class Engine {
-  constructor(){ this.ctx=null; this.pre=null; this.gain=null; this.buffer=null; this.semis=0; this.tempo=1; this.playing=false;
+  constructor(){ this.ctx=null; this.pre=null; this.gain=null; this.buffer=null; this.semis=0; this.tempo=1; this.level=1; this.playing=false;
     this.offset=0; this.node=null; this.shifter=null; this.gen=0; this.onended=null; this.volume=1; }
   ensure(){
     if(!this.ctx){
       this.ctx = new AudioContext({latencyHint:'playback'});
       // pre: the song itself (after key change). It goes to the speakers through the volume, and
       // separately into the recording mix, so the volume slider never changes the recording.
-      this.pre = this.ctx.createGain(); this.gain = this.ctx.createGain(); this.gain.gain.value=this.volume;
+      this.pre = this.ctx.createGain(); this.pre.gain.value=this.level; this.gain = this.ctx.createGain(); this.gain.gain.value=this.volume;
       this.pre.connect(this.gain); this.gain.connect(this.ctx.destination);
       applyOutput();
     }
@@ -35,6 +35,7 @@ class Engine {
     return this.ctx;
   }
   setVolume(v){ this.volume=v; if(this.gain) this.gain.gain.value=v; }
+  setLevel(g){ this.level=g; if(this.pre) this.pre.gain.value=g; }   // song leveling: before the room/recording split, so both get it
   load(buffer){ this.stopNodes(); this.buffer=buffer; this.offset=0; this.playing=false; }
   unload(){ this.stopNodes(); this.buffer=null; this.offset=0; this.playing=false; }
   get duration(){ return this.buffer ? this.buffer.duration : 0; }
@@ -80,6 +81,25 @@ class Engine {
 }
 const engine = new Engine();
 document.addEventListener('pointerdown', ()=>engine.ensure(), {capture:true});
+
+/* Song leveling ("Even out song volumes"): every song is measured when it loads and brought to about the
+   same loudness, so the room volume and the Rec Mix faders don't need touching between songs.
+   Loudness = average power of the parts that aren't silent. Never boosted past its own peaks (no clipping). */
+const NORM={ target:0.16 /* about -16 dB average */, maxBoost:2.8 /* +9 dB */, minCut:0.25 /* -12 dB */, ceiling:0.98 };
+function songLevel(buf){
+  const L=buf.getChannelData(0), R=buf.numberOfChannels>1?buf.getChannelData(1):L, block=Math.max(1,Math.round(buf.sampleRate*0.4));
+  let sum=0, n=0, peak=0;
+  for(let o=0;o<L.length;o+=block){ const end=Math.min(L.length,o+block); let e=0;
+    for(let i=o;i<end;i++){ const a=L[i], b=R[i]; e+=a*a+b*b; const m=a<0?-a:a, k=b<0?-b:b; if(m>peak) peak=m; if(k>peak) peak=k; }
+    e/=2*(end-o); if(e>1e-5){ sum+=e; n++; } }
+  if(!n || !peak) return {gain:1, rms:0};
+  const rms=Math.sqrt(sum/n);
+  let g=Math.max(NORM.minCut, Math.min(NORM.maxBoost, NORM.target/rms));
+  if(g>1) g=Math.max(1, Math.min(g, NORM.ceiling/peak));
+  return {gain:g, rms};
+}
+let normOn = localStorage.getItem('kp.norm')!=='0';   // on unless turned off
+const dB = g => (g>=1?'+':'')+(20*Math.log10(g)).toFixed(1)+' dB';
 
 /* ================= CDG (CD+G lyrics) DECODER ================= */
 class CDG {
@@ -673,7 +693,10 @@ async function playItem(it){
     if(token!==loadToken) return;   // another song was picked while this one loaded
     cdg.load(cdgBytes);
     if(buf) engine.load(buf); else engine.unload();
-    song={item:it, kind, videoAudio};
+    const lv = buf ? songLevel(buf) : {gain:1, rms:0};
+    engine.setLevel(normOn ? lv.gain : 1);
+    if(buf) window.api.log('info', 'level: '+dB(lv.gain)+(normOn?'':' (leveling off)'));
+    song={item:it, kind, videoAudio, level:lv.gain};
     currentId=it.id; engine.semis = videoAudio==='element' ? 0 : it.key; engine.tempo = videoAudio==='element' ? 1 : (it.tempo||100)/100; video.playbackRate=engine.tempo;
     video.style.display = kind==='video' ? 'block':'none'; pCanvas.style.display = kind==='video' ? 'none':'block';
     $('np').textContent=it.name;
@@ -725,6 +748,7 @@ $('btnNext').onclick=()=>{ const n=nextItem(); if(n) playItem(n); else toast('No
 $('bar').onclick=e=>{ if(!song) return; const r=e.currentTarget.getBoundingClientRect(); seek((e.clientX-r.left)/r.width*dur()); };
 $('vol').oninput=e=>{ const v=e.target.value/100; engine.setVolume(v); video.volume=v; recAudio.volume=v; localStorage.setItem('kp.vol',e.target.value); };
 $('vol').value=localStorage.getItem('kp.vol')||100; engine.setVolume($('vol').value/100); video.volume=$('vol').value/100;
+$('norm').checked=normOn; $('norm').onchange=e=>{ normOn=e.target.checked; localStorage.setItem('kp.norm', normOn?'1':'0'); engine.setLevel(normOn && song ? song.level||1 : 1); };
 $('auto').checked=localStorage.getItem('kp.auto')==='1'; $('auto').onchange=e=>localStorage.setItem('kp.auto',e.target.checked?'1':'0');
 
 /* key change */
@@ -1399,7 +1423,7 @@ window.api.onAppClosing(async()=>{
 window.__kpState=()=>({
   songs: libList.length,
   folders: folders.map(f=>({name:f.name, online:f.online, files:f.count})),
-  playing: song ? {name:song.item.name, kind:song.kind, key:song.item.key, tempo:song.item.tempo, at:Math.round(pos())+'s of '+Math.round(dur())+'s'} : null,
+  playing: song ? {name:song.item.name, kind:song.kind, key:song.item.key, tempo:song.item.tempo, level:song.level&&dB(song.level), leveling:normOn, at:Math.round(pos())+'s of '+Math.round(dur())+'s'} : null,
   playlist: playlist.length, soundTo: $('outDev').selectedOptions[0]?.textContent, recordFrom: $('inDev').selectedOptions[0]?.textContent,
   recording: rec.active, recordArmed: rec.armed, outputRate: engine.ctx ? engine.ctx.sampleRate : null,
   tvOpen: !!(tv && !tv.closed), errorsThisSession: earlyErrors.length, recentErrors: earlyErrors.slice(-5),
@@ -1431,6 +1455,6 @@ $('guideToc').addEventListener('click', e=>{ const a=e.target.closest('a'); if(!
   document.getElementById(a.getAttribute('href').slice(1)).scrollIntoView({behavior:'smooth'}); });
 window.api.onOpenGuide && window.api.onOpenGuide(()=>openGuide());
 
-window.__kp={engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs,renderPlaylist};
+window.__kp={songLevel,engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs,renderPlaylist};
 
 $('burnLevel').checked=localStorage.getItem('kp.burnLevel')!=='0'; $('burnLevel').onchange=e=>localStorage.setItem('kp.burnLevel', e.target.checked?'1':'0');
