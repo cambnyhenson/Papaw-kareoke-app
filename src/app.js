@@ -329,7 +329,7 @@ function renderFolders(){
   if(!folders.length){ box.innerHTML='<div class="empty">No song folders yet. Click “+ Add Folder” and pick the karaoke drive (or a folder on it).</div>'; return; }
   for(const f of folders){
     const r=document.createElement('div'); r.className='row';
-    r.innerHTML=`<span title="${f.online?'Connected':'Not plugged in'}">${f.online?'🟢':'⚪'}</span><div class="name"><div></div><div class="meta"></div></div><button>Remove</button>`;
+    r.innerHTML=`<span title="${f.online?'Connected':'Not plugged in'}">${f.online?'🟢':'⚪'}</span><div class="name"><div></div><div class="meta"></div></div><button class="btn-del">Remove</button>`;
     r.querySelector('.name div').textContent=f.name+(f.label&&f.label!==f.name?'  ('+f.label+')':'');
     r.querySelector('.meta').textContent=(f.online?f.path:'Not plugged in — last seen at '+f.path)+' · '+f.count.toLocaleString()+' files';
     r.querySelector('button').onclick=async()=>{ if(!confirm('Remove "'+f.name+'" from the library? (The song files are not deleted.)')) return;
@@ -559,7 +559,7 @@ function renderPlaylists(){
     if(!saved.lists.length){ box.innerHTML='<div class="empty">No saved playlists yet.<br>Put songs on Tonight’s Playlist (on the right) and click 💾 Save as Playlist'+(sppAvailable?', or import them from Show Presenter Pro.':'.')+'</div>'; return; }
     for(const l of [...saved.lists].sort((a,b)=>collator.compare(a.name,b.name))){
       const r=document.createElement('div'); r.className='row';
-      r.innerHTML=`<div class="name"><div class="t"></div><div class="meta"></div></div><button>Open</button><button>Add all to tonight</button><button title="Delete this playlist">🗑</button>`;
+      r.innerHTML=`<div class="name"><div class="t"></div><div class="meta"></div></div><button>Open</button><button class="btn-add">Add all to tonight</button><button title="Delete this playlist">🗑</button>`;
       r.querySelector('.t').textContent=l.name; r.querySelector('.meta').textContent=l.items.length+(l.items.length===1?' song':' songs');
       const b=r.querySelectorAll('button');
       b[0].onclick=()=>{ openListId=l.id; renderPlaylists(); };

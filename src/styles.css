@@ -166,6 +166,12 @@ button.backup.bad{border-color:var(--red);color:var(--red)}
 }
 #btnStretch.active{background:#111;color:#FFF;border-color:#111}
 
-button.sort.yt{border-color:var(--red);color:var(--red);font-weight:700}
+button.sort.yt{border-color:var(--green);color:var(--green);font-weight:700}
 #ytModal input[type=text]{width:100%;box-sizing:border-box;font-size:18px;padding:10px;margin-top:6px}
 #ytFill{background:var(--red)}
+
+/* Colour code: green = add, red = remove/delete (solid, white text, easy to tell apart) */
+button.btn-add, button.add, button[title="Add to tonight's Playlist"], #plAll, #ytAddTonight{background:var(--green);border-color:var(--green);color:#FFF;font-weight:700}
+button.btn-add:hover, button.add:hover, button[title="Add to tonight's Playlist"]:hover, #plAll:hover, #ytAddTonight:hover{background:#0B5A0B;border-color:#0B5A0B}
+button.btn-del, button[title="Remove"], button[title="Take off this playlist"], button[title^="Delete"], #takeToss, #btnClearAll{background:var(--red);border-color:var(--red);color:#FFF;font-weight:700}
+button.btn-del:hover, button[title="Remove"]:hover, button[title="Take off this playlist"]:hover, button[title^="Delete"]:hover, #takeToss:hover, #btnClearAll:hover{background:#7A1C21;border-color:#7A1C21}
