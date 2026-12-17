@@ -33,7 +33,7 @@
       <div id="libView" class="view">
       <div class="search">
         <input type="text" id="q" placeholder="Search by song or artist…" autocomplete="off">
-        <div class="searchbar views"><button class="sort active" id="viewAll">All Songs</button><button class="sort" id="viewFav">★ Favorites</button><button class="sort" id="viewRecent" title="Songs sung lately, newest first">🕘 Recent</button><button class="sort" id="viewDup" title="Songs you have more than one copy of">Duplicates</button><span class="sp"></span><button class="sort yt" id="btnYT" title="Paste a YouTube link to add that karaoke video to the library">▶ Add from YouTube</button></div>
+        <div class="searchbar views"><button class="sort active" id="viewAll">All Songs</button><button class="sort" id="viewFav">★ Favorites</button><button class="sort" id="viewRecent" title="Songs sung lately, newest first">🕘 Recent</button><button class="sort" id="viewDup" title="Songs you have more than one copy of">Duplicates</button><button class="sort" id="viewHidden" title="Songs you have hidden from the library">Hidden</button><span class="sp"></span><button class="sort yt" id="btnYT" title="Paste a YouTube link to add that karaoke video to the library">▶ Add from YouTube</button></div>
         <div class="searchbar"><div class="count" id="count"></div><span class="sp"></span>Sort:
           <button class="sort" id="sortArtist">Artist</button><button class="sort" id="sortTitle">Title</button></div>
       </div>
@@ -181,6 +181,7 @@
 <li>Spelling doesn't have to be exact: <b>Eddie</b> finds <b>Eddy</b>, <b>Johnnie</b> finds <b>Johnny</b>, and <b>dont</b> finds <b>don't</b>. If nothing matches, the list shows songs with close spellings instead (it says so above the list), so <b>merle hagard</b> still finds Merle Haggard.</li>
 <li><b>Sort: Artist / Title</b> changes the order of the list.</li>
 <li>The buttons above the list switch what it shows: <b>All Songs</b>, <b>★ Favorites</b> (click the <b>☆</b> next to any song to add it; click the <b>★</b> again to take it off), and <b>🕘 Recent</b> (songs sung lately, newest first). The search box works in each of them.</li>
+<li><b>Hide</b> (red, on every song) takes a song you don't want out of the library and searches. The file on the drive is <b>not</b> deleted: the <b>Hidden</b> button above the list shows everything hidden, and <b>Show</b> puts a song back.</li>
 <li><b>Duplicates</b> lists songs there's more than one copy of, for example the same song from two different discs. Listen to them and click <b>Hide</b> on the copies you don't want, so searches only show the good one. Hiding never deletes the file, and <b>Show</b> brings it back.</li>
 <li><b>Add</b> (or double-clicking the song) puts it on <b>Tonight's Playlist</b> on the right. <b>📋+</b> adds it to a saved playlist instead (see Saved playlists).</li>
 </ul></section>
@@ -221,6 +222,7 @@
 <li><b>Open</b> shows its songs. In there, <b>Add</b> puts one song on Tonight's Playlist, <b>▲ ▼</b> move songs, <b>✕</b> takes a song off the saved list, and <b>Rename</b> changes the list's name. <b>‹ All Playlists</b> goes back.</li>
 <li>To make a new one: put songs on Tonight's Playlist and click <b>💾 Save as Playlist</b>, or click <b>+ New Playlist</b> and add songs with <b>📋+</b> in the Song Library.</li>
 <li><b>🗑</b> deletes a saved playlist. The songs themselves are not deleted.</li>
+<li>Cleaning up a playlist: open it and click <b>Remove Duplicates</b> to take off extra copies of the same song (the first one stays). To take off several songs at once, click <b>☑ Select Songs</b>, tick the songs (or click their rows), then click <b>Remove Selected</b>. Neither deletes any song files.</li>
 <li><b>Import from Show Presenter Pro</b> (shown only when Show Presenter is on the computer) brings in its lists, named the same way they were there.</li>
 </ul></section>
 

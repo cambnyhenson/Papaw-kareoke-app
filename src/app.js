@@ -369,21 +369,24 @@ function dupGroups(){
   for(const s of libList){ if(!s.title) continue; const k=dupKey(s); if(k.length<3) continue; (g.get(k)||g.set(k,[]).get(k)).push(s); }
   return dupCache=[...g.values()].filter(a=>a.length>1);
 }
-function setLibMode(m){ libMode=m; for(const [id,v] of [['viewAll','all'],['viewFav','fav'],['viewRecent','recent'],['viewDup','dup']]) $(id).classList.toggle('active',m===v); doSearch(); }
+function updateHiddenCount(){ $('viewHidden').textContent='Hidden'+(hidden.size?' ('+hidden.size+')':''); }
+function setLibMode(m){ libMode=m; for(const [id,v] of [['viewAll','all'],['viewFav','fav'],['viewRecent','recent'],['viewDup','dup'],['viewHidden','hidden']]) $(id).classList.toggle('active',m===v); doSearch(); }
 $('viewAll').onclick=()=>setLibMode('all'); $('viewFav').onclick=()=>setLibMode('fav');
-$('viewRecent').onclick=()=>setLibMode('recent'); $('viewDup').onclick=()=>setLibMode('dup');
+$('viewRecent').onclick=()=>setLibMode('recent'); $('viewDup').onclick=()=>setLibMode('dup'); $('viewHidden').onclick=()=>setLibMode('hidden'); updateHiddenCount();
 const ago = t => { const d=(Date.now()-t)/86400000; return d<1 ? 'today' : d<2 ? 'yesterday' : Math.floor(d)+' days ago'; };
 function songRow(s, extra){
   const k=s.k, r=document.createElement('div'); r.className='row'+(s.online?'':' missing')+(hidden.has(k)?' played':'');
   const fav=favs.has(k);
-  r.innerHTML=`<button class="star${fav?' on':''}" title="${fav?'Take off Favorites':'Add to Favorites'}">${fav?'★':'☆'}</button><div class="name"><div class="t"></div><div class="folder"></div></div>${s.code?'<span class="tag code"></span>':''}<span class="tag">${typeLabel[s.type]}</span>${extra&&extra.dup?'<button class="hide"></button>':''}<button class="pladd" title="Add to a saved playlist">📋+</button><button class="add">Add</button>`;
+  r.innerHTML=`<button class="star${fav?' on':''}" title="${fav?'Take off Favorites':'Add to Favorites'}">${fav?'★':'☆'}</button><div class="name"><div class="t"></div><div class="folder"></div></div>${s.code?'<span class="tag code"></span>':''}<span class="tag">${typeLabel[s.type]}</span><button class="hide"></button><button class="pladd" title="Add to a saved playlist">📋+</button><button class="add">Add</button>`;
   r.querySelector('.t').textContent=s.title; r.title=s.name+'\n'+s.folder;
   r.querySelector('.folder').textContent=(s.artist||'')+(s.artist?'  ·  ':'')+s.folder+(extra&&extra.note?'  ·  '+extra.note:'');
   if(s.code) r.querySelector('.code').textContent=s.code;
   r.querySelector('button.star').onclick=()=>{ favs.has(k)?favs.delete(k):favs.add(k); saveSet('kp.favs',favs); doSearch(); };
-  if(extra&&extra.dup){ const h=r.querySelector('button.hide'), isH=hidden.has(k);
-    h.textContent=isH?'Show':'Hide'; h.title=isH?'Show this copy in searches again':'Hide this copy from searches (the file is not touched)';
-    h.onclick=()=>{ isH?hidden.delete(k):hidden.add(k); saveSet('kp.hidden',hidden); doSearch(); }; }
+  { const h=r.querySelector('button.hide'), isH=hidden.has(k);
+    h.textContent=isH?'Show':'Hide'; h.className='hide '+(isH?'btn-add':'btn-del');
+    h.title=isH?'Put this song back in the library':'Hide this song from the library (the file on the drive is not deleted)';
+    h.onclick=()=>{ isH?hidden.delete(k):hidden.add(k); saveSet('kp.hidden',hidden); updateHiddenCount(); doSearch();
+      if(!isH) toast('Hidden “'+s.name+'”. Find it again under Hidden.', 3500); }; }
   r.querySelector('button.add').onclick=()=>addToPlaylist(s);
   r.querySelector('button.pladd').onclick=()=>chooseSavedPlaylist(s);
   r.ondblclick=e=>{ if(e.target.tagName!=='BUTTON') addToPlaylist(s); };
@@ -423,7 +426,8 @@ function doSearch(){
   if(!libList.length){ $('count').textContent=''; return; }
   box.innerHTML=''; const frag=document.createDocumentFragment(); let n=0, shown=0;
   const empty={all:'No songs match that search', fav:'No favorites yet.<br>Click the ☆ next to a song to add it here.',
-    recent:'No songs sung yet.<br>Songs show up here after they are played.', dup:'No duplicate songs found.'};
+    recent:'No songs sung yet.<br>Songs show up here after they are played.', dup:'No duplicate songs found.',
+    hidden:'No hidden songs.<br>Click Hide on a song to take it out of the library without deleting it.'};
   if(libMode==='dup'){
     for(const g of dupGroups()){ if(!g.some(match)) continue; n++; if(shown>=300) continue;
       const h=document.createElement('div'); h.className='grouphead'; h.textContent=g[0].name+'  —  '+g.length+' copies'; frag.appendChild(h);
@@ -432,8 +436,8 @@ function doSearch(){
   } else {
     const take = (s,note) => { if(!match(s)) return; n++; if(shown<300){ frag.appendChild(songRow(s, note&&{note})); shown++; } };
     if(libMode==='recent'){ for(const r of recent){ const s=songByKey(r.k); if(s) take(s,'sung '+ago(r.t)); } }
-    else { const fav=libMode==='fav'; for(const s of libList){ if(fav ? favs.has(s.k) : !hidden.has(s.k)) take(s); } }
-    const what = libMode==='fav' ? (n===1?' favorite':' favorites') : libMode==='recent' ? ' recently sung' : (n===1?' match':' matches');
+    else { const fav=libMode==='fav', hid=libMode==='hidden'; for(const s of libList){ if(fav ? favs.has(s.k) : hid ? hidden.has(s.k) : !hidden.has(s.k)) take(s); } }
+    const what = libMode==='fav' ? (n===1?' favorite':' favorites') : libMode==='recent' ? ' recently sung' : libMode==='hidden' ? ' hidden (click Show to put one back)' : (n===1?' match':' matches');
     $('count').textContent = (close&&n ? 'No exact match for “'+typed.trim()+'”. Showing close spellings: ' : '') + n.toLocaleString()+what+(n>300?' — showing first 300, type more to narrow it down':'');
   }
   if(!n) box.innerHTML='<div class="empty">'+(words.length&&libMode!=='all'?'Nothing here matches that search':empty[libMode])+'</div>';
@@ -599,24 +603,45 @@ function renderPlaylists(){
     }
     return;
   }
-  tools.innerHTML=`<button id="plBack">‹ All Playlists</button><h3></h3><span class="sp"></span><button id="plRename">Rename</button><button class="primary" id="plAll">Add all to tonight</button>`;
+  if(plSel.list!==L) plSel={list:L, on:false, picked:new Set()};
+  tools.innerHTML=`<button id="plBack">‹ All Playlists</button><h3></h3><span class="sp"></span><button id="plRename">Rename</button><button class="primary" id="plAll">Add all to tonight</button>
+    <span class="brk"></span><button class="btn-del" id="plDups" title="Take off extra copies of the same song (the first one stays)">Remove Duplicates</button>
+    <button id="plSelect" title="Tick several songs, then take them all off at once">${plSel.on?'Done Selecting':'☑ Select Songs'}</button>
+    ${plSel.on?`<button class="btn-del" id="plRemoveSel">Remove Selected (${plSel.picked.size})</button>`:''}`;
   tools.querySelector('h3').textContent=L.name+' ('+L.items.length+')';
+  $('plDups').onclick=async()=>{
+    const seen=new Set(), keep=[];
+    for(const it of L.items){ const s=songOf(it), k = s&&s.title ? dupKey(s) : itemName(it).toLowerCase().replace(/[^a-z0-9]/g,''); if(seen.has(k)) continue; seen.add(k); keep.push(it); }
+    const n=L.items.length-keep.length;
+    if(!n) return toast('No duplicates in "'+L.name+'".');
+    if(!confirm('Take '+n+' duplicate song'+(n===1?'':'s')+' off "'+L.name+'"? The first copy of each song stays. (Song files are not deleted.)')) return;
+    L.items=keep; await savePl(); renderPlaylists(); toast('Removed '+n+' duplicate'+(n===1?'':'s')+' from "'+L.name+'".');
+  };
+  $('plSelect').onclick=()=>{ plSel.on=!plSel.on; plSel.picked.clear(); renderPlaylists(); };
+  if(plSel.on) $('plRemoveSel').onclick=async()=>{
+    const n=plSel.picked.size; if(!n) return toast('Tick the songs to take off first.');
+    if(!confirm('Take '+n+' song'+(n===1?'':'s')+' off "'+L.name+'"? (Song files are not deleted.)')) return;
+    L.items=L.items.filter(it=>!plSel.picked.has(it)); plSel.on=false; plSel.picked.clear(); await savePl(); renderPlaylists();
+  };
   $('plBack').onclick=()=>{ openListId=null; renderPlaylists(); };
   $('plRename').onclick=async()=>{ const n=await askName('Rename playlist', L.name); if(!n||n===L.name) return; L.name=uniqueName(n); await savePl(); renderPlaylists(); };
   $('plAll').onclick=()=>addListToTonight(L);
   if(!L.items.length){ box.innerHTML='<div class="empty">This playlist is empty.<br>Add songs with 📋+ in the Song Library, or put songs on Tonight’s Playlist and click 💾 Save as Playlist.</div>'; return; }
   L.items.forEach((it,i)=>{
     const s=songOf(it), r=document.createElement('div'); r.className='row'+(s&&s.online?'':' missing');
-    r.innerHTML=`<span class="num">${i+1}</span><div class="name"><div></div></div>${it.key?`<span class="keytag">Key ${(it.key>0?'+':'')+it.key}</span>`:''}<button title="Add to tonight's Playlist">Add</button><button title="Move up">▲</button><button title="Move down">▼</button><button title="Take off this playlist">✕</button>`;
+    r.innerHTML=`${plSel.on?`<input type="checkbox" class="pick"${plSel.picked.has(it)?' checked':''} aria-label="Select">`:''}<span class="num">${i+1}</span><div class="name"><div></div></div>${it.key?`<span class="keytag">Key ${(it.key>0?'+':'')+it.key}</span>`:''}<button title="Add to tonight's Playlist">Add</button><button title="Move up">▲</button><button title="Move down">▼</button><button title="Take off this playlist">✕</button>`;
     r.querySelector('.name div').textContent=itemName(it)+(s?(s.online?'':'  (drive not plugged in)'):'  (file not found)');
     const b=r.querySelectorAll('button');
     b[0].onclick=()=>{ if(!s) return toast('That song file was not found in the library.'); addToPlaylist(s, it.key); };
     b[1].onclick=async()=>{ if(i>0){ [L.items[i-1],L.items[i]]=[L.items[i],L.items[i-1]]; await savePl(); renderPlaylists(); } };
     b[2].onclick=async()=>{ if(i<L.items.length-1){ [L.items[i+1],L.items[i]]=[L.items[i],L.items[i+1]]; await savePl(); renderPlaylists(); } };
     b[3].onclick=async()=>{ L.items.splice(i,1); await savePl(); renderPlaylists(); };
+    if(plSel.on){ const c=r.querySelector('.pick'), sync=()=>{ c.checked?plSel.picked.add(it):plSel.picked.delete(it); r.classList.toggle('picked',c.checked); $('plRemoveSel').textContent='Remove Selected ('+plSel.picked.size+')'; };
+      r.classList.toggle('picked',c.checked); c.onchange=sync; r.onclick=e=>{ if(e.target.tagName!=='BUTTON' && e.target!==c){ c.checked=!c.checked; sync(); } }; }
     box.appendChild(r);
   });
 }
+let plSel={list:null, on:false, picked:new Set()};   // ticking songs to take off a saved playlist
 function addListToTonight(L){
   let n=0, miss=0;
   for(const it of L.items){ const s=songOf(it); if(s){ playlist.push(tonightItem(s, it.key)); n++; } else miss++; }

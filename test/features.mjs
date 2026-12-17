@@ -54,7 +54,7 @@ check('hidden copy is gone from search', /^1 match/.test(await count()), await c
 // --- Keep / Redo in a CD project (re-sung track keeps its place)
 await pg.evaluate(async()=>{ await window.api.projCreate('Test CD'); __kp.recState.target='Test CD'; __kp.recMix.mic=0; __kp.recMix.music=100; __kp.applyRecMix(); });
 await pg.selectOption('#inDev',{index:1}); await pg.waitForTimeout(800);
-await pg.click('#btnClearAll').catch(()=>{}); pg.once('dialog', d=>d.accept());
+pg.once('dialog', d=>d.accept()); await pg.click('#btnClearAll').catch(()=>{});
 await pg.evaluate(()=>{ __kp.playlist().length=0; });
 for (const q of ['quiet ends','loose song']) { await search(q); await pg.click('#results .row button.add'); }
 await pg.click('#btnRec');
@@ -105,6 +105,32 @@ await pg.click('#norm'); const off = await pg.evaluate(()=>__kp.engine.pre.gain.
 await pg.click('#norm'); const back = await pg.evaluate(()=>__kp.engine.pre.gain.value);
 await pg.click('#btnStop');
 check('leveling applies to the playing song, and the checkbox turns it off/on live', Math.abs(on.pre-on.level)<1e-6 && off===1 && Math.abs(back-on.level)<1e-6, {on, off, back});
+// --- cleaning up a saved playlist
+await pg.evaluate(()=>{ __kp.playlist().length=0; __kp.renderPlaylist(); });
+for (const q of ['loose song','loose song','quiet ends']) { await search(q); await pg.click('#results .row button.add'); }
+await pg.evaluate(()=>{ const s=[...__kp.library().values()].find(x=>/quiet ends/i.test(x.name) && /DiscB/.test(x.folder)); __kp.playlist().push({id:'qb',path:s.path,full:s.full,name:s.name,key:0,tempo:100,played:false}); __kp.renderPlaylist(); });
+await pg.click('#btnSavePl'); await pg.fill('#nameInput','Cleanup Test'); await pg.click('#nameOk'); await pg.waitForTimeout(300);
+await pg.click('#tabPl'); await pg.waitForTimeout(200);
+await pg.click('#plView .row:has-text("Cleanup Test") button:has-text("Open")');
+const before4 = await pg.$$eval('#plList .row', r=>r.length).catch(()=>-1);
+pg.once('dialog', d=>d.accept()); await pg.click('#plDups'); await pg.waitForTimeout(400);
+const afterDup = await pg.evaluate(()=>document.querySelector('#plView h3').textContent);
+check('Remove Duplicates keeps one copy of each song (4 -> 2)', /\(2\)/.test(afterDup), afterDup);
+await pg.click('#plSelect'); await pg.click('#plView .row input.pick >> nth=0');
+const label = await pg.textContent('#plRemoveSel');
+pg.once('dialog', d=>d.accept()); await pg.click('#plRemoveSel'); await pg.waitForTimeout(400);
+const afterSel = await pg.evaluate(()=>document.querySelector('#plView h3').textContent);
+check('Select Songs + Remove Selected takes off the ticked song', label==='Remove Selected (1)' && /\(1\)/.test(afterSel), {label, afterSel});
+// --- hiding songs from the library
+await pg.click('#tabLib'); await pg.click('#viewAll'); await search('');
+const c0 = parseInt(await count());
+await pg.click('#results .row:has-text("Loose Song") button.hide'); await pg.waitForTimeout(200);
+const c1 = parseInt(await count());
+await pg.click('#viewHidden'); await pg.waitForTimeout(200);
+const hidTxt = await pg.textContent('#results'), hidBtn = await pg.textContent('#viewHidden');
+await pg.click('#results .row:has-text("Loose Song") button.hide'); await pg.click('#viewAll'); await pg.waitForTimeout(200);
+const c2 = parseInt(await count());
+check('Hide takes a song out of the library, Hidden shows it, Show puts it back', c1===c0-1 && /Loose Song/.test(hidTxt) && /Hidden \(2\)/.test(hidBtn) && c2===c0, {c0,c1,c2,hidBtn});
 check('no page errors', errors.length===0, errors);
 await pg.screenshot({path:'/home/claude/features.png'});
 await app.close();
