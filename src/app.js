@@ -917,15 +917,18 @@ async function openInput(){
   applyRecMix();
   rec.mute=ctx.createGain(); rec.mute.gain.value=0; rec.node.connect(rec.mute); rec.mute.connect(ctx.destination); // keeps it running, silent
   rec.node.port.onmessage=e=>{ if(rec.active && !rec.paused) gateChunk(e.data[0], e.data[1], e.data[2], e.data[3]); };
+  rec.probe=new AudioWorkletNode(ctx,'probe',{numberOfInputs:2,numberOfOutputs:1,outputChannelCount:[1],channelCount:2,channelCountMode:'explicit'});
+  rec.src.connect(rec.probe,0,0); engine.pre.connect(rec.probe,0,1); rec.probe.connect(rec.mute);
+  rec.probe.port.onmessage=e=>syncChunk(e.data[0], e.data[1]); syncProbe();
   rec.stream.getAudioTracks()[0].onended=()=>{ toast('The recording input was disconnected.', 6000); closeInput(); };
 }
 function closeInput(){
   stopRecording();
-  try{ rec.src&&rec.src.disconnect(); rec.node&&rec.node.disconnect(); rec.mute&&rec.mute.disconnect();
+  try{ if(rec.probe){ rec.probe.port.postMessage('off'); try{ engine.pre.disconnect(rec.probe); }catch(e){} rec.probe.disconnect(); } rec.src&&rec.src.disconnect(); rec.node&&rec.node.disconnect(); rec.mute&&rec.mute.disconnect();
     rec.micGain&&rec.micGain.disconnect(); rec.musicGain&&rec.musicGain.disconnect(); rec.limiter&&rec.limiter.disconnect();
     if(rec.musicDelay){ try{ engine.pre.disconnect(rec.musicDelay); }catch(e){} rec.musicDelay.disconnect(); } }catch(e){}
   if(rec.stream) rec.stream.getTracks().forEach(t=>t.stop());
-  rec.stream=rec.src=rec.node=rec.analyser=rec.mute=rec.micGain=rec.musicGain=rec.musicDelay=rec.limiter=rec.mixAnalyser=rec.monDest=null; applyMonitor();
+  rec.probe=null; rec.stream=rec.src=rec.node=rec.analyser=rec.mute=rec.micGain=rec.musicGain=rec.musicDelay=rec.limiter=rec.mixAnalyser=rec.monDest=null; applyMonitor();
 }
 
 /* Silence trimming: nothing is kept until the song (or a clearly heard voice) starts, plus a short
@@ -967,7 +970,7 @@ function startRecording(title){
 }
 function stopRecording(){
   if(!rec.active) return Promise.resolve();
-  rec.active=false; rec.paused=false; const discard=rec.discard; rec.discard=false; if(rec.node) rec.node.port.postMessage('stop');
+  rec.active=false; rec.paused=false; if(autoSync.pending) applyRecMix(); const discard=rec.discard; rec.discard=false; if(rec.node) rec.node.port.postMessage('stop');
   const secs=gateFinish();   // seconds actually kept, after trimming silence
   // CD-project tracks are named by song title; loose ones by "Artist - Title - date". Takes under 3 s are thrown away.
   const job={title: recState.target ? rec.songTitle : rec.title, project:recState.target||null, keep:secs>=3 && !discard, secs, redoOf:rec.takeRedo,
@@ -1086,6 +1089,73 @@ $('monVol').value=localStorage.getItem('kp.monVol')||80; $('monVolVal').textCont
 $('monVol').oninput=e=>{ monAudio.volume=e.target.value/100; $('monVolVal').textContent=e.target.value+'%'; localStorage.setItem('kp.monVol',e.target.value); };
 listMonitors();
 
+/* Auto-sync: the mic also hears the room speakers a split second late. If the app's clean copy of the song
+   isn't delayed by exactly that much, every drum hit lands twice in the recording (a "flam"). While songs play,
+   the mic and the clean song are compared (GCC-PHAT cross-correlation, sharp hits like snares dominate it) to
+   measure that delay to the millisecond. Two measurements that agree lock it in; it keeps checking quietly. */
+const autoSync={ lag:(()=>{ const v=parseFloat(localStorage.getItem('kp.recLag')); return isFinite(v)?v:null; })(),
+  fs:16000, N:32768, mic:[], mus:[], have:0, acc:null, wins:0, last:null, status:'', pending:false };
+function fft(re,im,inv){   // in-place radix-2
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){ let b=n>>1; for(;j&b;b>>=1) j^=b; j^=b; if(i<j){ [re[i],re[j]]=[re[j],re[i]]; [im[i],im[j]]=[im[j],im[i]]; } }
+  for(let len=2;len<=n;len<<=1){ const a=(inv?2:-2)*Math.PI/len, wr=Math.cos(a), wi=Math.sin(a);
+    for(let i=0;i<n;i+=len){ let cr=1, ci=0;
+      for(let j=0;j<len/2;j++){ const p=i+j, q=p+len/2, tr=re[q]*cr-im[q]*ci, ti=re[q]*ci+im[q]*cr;
+        re[q]=re[p]-tr; im[q]=im[p]-ti; re[p]+=tr; im[p]+=ti; const t=cr*wr-ci*wi; ci=cr*wi+ci*wr; cr=t; } } }
+  if(inv) for(let i=0;i<n;i++){ re[i]/=n; im[i]/=n; }
+}
+/** Add one window's PHAT-weighted cross spectrum (mic vs song). Returns false if the song was silent. */
+function syncAccumulate(acc, mic, mus){
+  const N=mic.length; let e=0; for(let i=0;i<N;i++) e+=mus[i]*mus[i]; if(e/N<1e-6) return false;
+  const ar=Float64Array.from(mic), ai=new Float64Array(N), br=Float64Array.from(mus), bi=new Float64Array(N);
+  for(let i=0;i<N;i++){ const w=0.5-0.5*Math.cos(2*Math.PI*i/(N-1)); ar[i]*=w; br[i]*=w; }   // Hann window
+  fft(ar,ai); fft(br,bi);
+  for(let k=0;k<N;k++){ const xr=ar[k]*br[k]+ai[k]*bi[k], xi=ai[k]*br[k]-ar[k]*bi[k], m=Math.hypot(xr,xi)||1; acc.re[k]+=xr/m; acc.im[k]+=xi/m; }
+  return true;
+}
+/** Delay (s) of the song inside the mic, and how sure (peak vs the rest), from an accumulated spectrum. */
+function syncPeak(acc, fs, maxLag){
+  const re=Float64Array.from(acc.re), im=Float64Array.from(acc.im); fft(re,im,true);
+  const L=Math.min(re.length/2, Math.round(maxLag*fs)); let best=0, bi=0, sum=0;
+  for(let i=0;i<L;i++){ const v=Math.abs(re[i]); sum+=v; if(v>best){ best=v; bi=i; } }
+  let second=0; for(let i=0;i<L;i++) if(Math.abs(i-bi)>8){ const v=Math.abs(re[i]); if(v>second) second=v; }
+  const y0=Math.abs(re[Math.max(0,bi-1)]), y2=Math.abs(re[bi+1]||0), d=(y0-y2)/(2*(y0-2*best+y2)||1);   // parabolic refine
+  return { lag:(bi+(isFinite(d)?Math.max(-0.5,Math.min(0.5,d)):0))/fs, sure: best/((sum-best)/(L-1)||1e-9), clear: best/(second||1e-9) };
+}
+const SYNC={ windows:5, sure:20, clear:1.15, agree:0.002, maxLag:0.5 };   // tuned on simulated rooms: real bleed scores 30+, none stays under 15
+function syncChunk(m, s){
+  const A=autoSync; if(!engine.playing || rec.paused){ return; }
+  A.mic.push(m); A.mus.push(s); A.have+=m.length;
+  if(A.have<A.N) return;
+  const mic=new Float32Array(A.N), mus=new Float32Array(A.N); let o=0;
+  while(o<A.N){ const a=A.mic.shift(), b=A.mus.shift(), n=Math.min(a.length, A.N-o); mic.set(a.subarray(0,n),o); mus.set(b.subarray(0,n),o); o+=n; }
+  A.mic=[]; A.mus=[]; A.have=0;
+  if(!A.acc) A.acc={re:new Float64Array(A.N), im:new Float64Array(A.N)};
+  if(syncAccumulate(A.acc, mic, mus)) A.wins++;
+  if(A.wins<SYNC.windows) return;
+  const r=syncPeak(A.acc, A.fs, SYNC.maxLag); A.acc=null; A.wins=0;
+  if(r.sure<SYNC.sure || r.clear<SYNC.clear){ A.last=null; if(A.lag==null) A.status='weak'; syncNote(); return; }
+  if(A.last!=null && Math.abs(r.lag-A.last)<=SYNC.agree){
+    const lag=(r.lag+A.last)/2, first=A.lag==null;
+    if(first || Math.abs(lag-A.lag)>SYNC.agree){
+      A.lag=lag; localStorage.setItem('kp.recLag', lag.toFixed(4));
+      if(first && recMix.sync){ recMix.sync=0; localStorage.setItem('kp.recSync','0'); }   // the guess-by-ear offset isn't needed any more
+      window.api.log('info','auto-sync: speakers reach the mic after '+(lag*1000).toFixed(1)+' ms (sure '+r.sure.toFixed(0)+')');
+      applyRecMix(); if(first) toast('Recording timing set automatically: '+Math.round(lag*1000)+' ms.', 4500);
+    }
+    A.status='ok';
+  }
+  A.last=r.lag; syncNote();
+}
+function syncProbe(){ if(rec.probe) rec.probe.port.postMessage('on'); }   // listens all the time; only song time is used
+function syncNote(){
+  const el=$('syncNote'); if(!el) return; const A=autoSync;
+  el.textContent = A.lag!=null ? '✓ Timing measured: '+Math.round(A.lag*1000)+' ms from the speakers to the mic'+(A.pending?' (used from the next recording)':'')+'. Drum hits line up.'
+    : A.status==='weak' ? 'Measuring… the mic needs to hear the speakers a little. Play a song with drums and let the mic hear the room.'
+    : 'Timing is measured by itself while a song plays (the mic needs to hear the speakers).';
+}
+function syncReset(){ autoSync.lag=null; autoSync.last=null; autoSync.acc=null; autoSync.wins=0; autoSync.status=''; localStorage.removeItem('kp.recLag'); applyRecMix(); }
+
 /* Recording mix panel: Mic and Music faders (recording only), plus timing */
 const recMix={ mic:+(localStorage.getItem('kp.recMic')||150), music:+(localStorage.getItem('kp.recMusic')||60), sync:+(localStorage.getItem('kp.recSync')||0) };
 function applyRecMix(){
@@ -1096,8 +1166,11 @@ function applyRecMix(){
   rec.micGain.gain.value=recMix.mic/100; rec.musicGain.gain.value=recMix.music/100;
   // The singer hears the song after the speaker delay, and his voice reaches us after the input delay;
   // delay our copy of the song by the same amount so voice and music line up. Timing slider fine-tunes it.
-  const auto=(engine.ctx.outputLatency||engine.ctx.baseLatency||0.04)+(rec.inLatency||0.02);
-  rec.musicDelay.delayTime.value=Math.max(0, Math.min(0.99, auto+recMix.sync/1000));
+  const auto = autoSync.lag!=null ? autoSync.lag : (engine.ctx.outputLatency||engine.ctx.baseLatency||0.04)+(rec.inLatency||0.02);
+  const want=Math.max(0, Math.min(0.99, auto+recMix.sync/1000));
+  if(rec.active) autoSync.pending=true;   // never jump the delay in the middle of a take (it would click); next take gets it
+  else { rec.musicDelay.delayTime.value=want; autoSync.pending=false; }
+  syncNote();
 }
 for(const [id,key,store] of [['mixMic','mic','kp.recMic'],['mixMusic','music','kp.recMusic'],['mixSync','sync','kp.recSync']])
   $(id).oninput=e=>{ recMix[key]=+e.target.value; localStorage.setItem(store,recMix[key]); applyRecMix(); };
@@ -1517,6 +1590,9 @@ $('guideToc').addEventListener('click', e=>{ const a=e.target.closest('a'); if(!
   document.getElementById(a.getAttribute('href').slice(1)).scrollIntoView({behavior:'smooth'}); });
 window.api.onOpenGuide && window.api.onOpenGuide(()=>openGuide());
 
-window.__kp={songLevel,engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs,renderPlaylist};
+window.__kp={syncChunk,autoSync,syncAccumulate,syncPeak,syncReset,songLevel,engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs,renderPlaylist};
 
 $('burnLevel').checked=localStorage.getItem('kp.burnLevel')!=='0'; $('burnLevel').onchange=e=>localStorage.setItem('kp.burnLevel', e.target.checked?'1':'0');
+
+$('syncRedo').onclick=()=>{ syncReset(); toast('Timing will be measured again during the next song.', 4000); };
+syncNote();
