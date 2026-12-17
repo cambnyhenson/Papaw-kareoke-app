@@ -222,13 +222,14 @@ const displayName = s => s.artist ? s.artist+' - '+s.title : s.title;
 
 let pathIndex=new Map();  // lower-case full path on disk -> library key
 let songKeyIndex=new Map();
+let vocab=null;              // every word in the library, for close-spelling search
 let dupCache=null;           // Duplicates groups, rebuilt only when the library changes  // songKey (path without drive letter) -> library key
 /* Favorites, hidden copies, Recent and remembered key/speed are kept by the path without the drive letter,
    because Windows can give a USB drive a different letter next time. */
 const songKey = full => String(full||'').toLowerCase().replace(/^[a-z]:/,'');
 let sppNames=null;        // Show Presenter's artist/title per full path, after an import
 function buildLibrary(){
-  library=new Map(); pathIndex=new Map(); songKeyIndex=new Map(); dupCache=null;
+  library=new Map(); pathIndex=new Map(); songKeyIndex=new Map(); dupCache=null; vocab=null;
   for(const f of folders){
     const sep=(f.path||'').includes('\\')?'\\':'/', base=(f.path||'').replace(/[\\/]+$/,'');
     const groups=new Map();
@@ -244,7 +245,7 @@ function buildLibrary(){
       if(ov && ov[1]) p={code:ov[2]||p.code, artist:ov[0], title:ov[1]};   // Show Presenter knew this song's artist/title
       const folder=f.name+(rel.includes('/')?' › '+rel.split('/').slice(0,-1).join(' › '):'');
       library.set(key,{path:key,full,k:songKey(full),type,...parts,...p,name:displayName(p),folder,online:f.online,
-        search:(p.artist+' '+p.title+' '+p.code+' '+rel).toLowerCase()});
+        search:searchText(p.artist+' '+p.title+' '+p.code+' '+rel)});
     };
     for(const g of groups.values()){
       if(g.zip) add(g.zip,'zip',{zip:g.zip});
@@ -274,7 +275,7 @@ function fixSwappedNames(){
     const plainSwap= at>=3 && aa<=1;
     if(titleIsArtist || plainSwap){
       [s.artist,s.title]=[s.title,s.artist]; s.name=displayName(s);
-      s.search=(s.artist+' '+s.title+' '+s.code+' '+s.path).toLowerCase();
+      s.search=searchText(s.artist+' '+s.title+' '+s.code+' '+s.path);
     }
   }
 }
@@ -388,9 +389,36 @@ function songRow(s, extra){
   r.ondblclick=e=>{ if(e.target.tagName!=='BUTTON') addToPlaylist(s); };
   return r;
 }
+/* Search is spelling-tolerant: the same simplification is applied to the song names and to what's typed,
+   so Eddie = Eddy, Johnnie = Johnny, Whiskey = Whisky, Don't = Dont, & = and, underscores = spaces.
+   If nothing matches at all, words are also matched to close spellings (one letter off). */
+function searchText(s){
+  return ' '+String(s).toLowerCase().replace(/['’`]/g,'').replace(/[_]+/g,' ').replace(/\s&\s/g,' and ')
+    .replace(/([a-z]{2,})(ie|ey)\b/g,'$1y')+' ';
+}
+function closeWords(w){
+  if(w.length<4) return [];
+  if(!vocab){ vocab=new Set(); for(const s of libList) for(const t of s.search.split(/[^a-z0-9]+/)) if(t.length>=3) vocab.add(t); }
+  const max = w.length>=8 ? 2 : 1, out=[];
+  for(const t of vocab){ if(Math.abs(t.length-w.length)>max || t===w) continue; if(editDist(w,t,max)<=max) out.push(t); if(out.length>=12) break; }
+  return out;
+}
+function editDist(a,b,max){   // Levenshtein, gives up past max
+  let prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){ const cur=[i]; let best=i;
+    for(let j=1;j<=b.length;j++){ cur[j]=Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+(a[i-1]===b[j-1]?0:1)); if(cur[j]<best) best=cur[j]; }
+    if(best>max) return max+1; prev=cur; }
+  return prev[b.length];
+}
 function doSearch(){
-  const words=$('q').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const match = s => words.every(w=>s.search.includes(w));
+  const typed=$('q').value;
+  let words=searchText(typed).split(/\s+/).filter(Boolean);
+  let match = s => words.every(w=>s.search.includes(w));
+  let close=null;   // words swapped for close spellings, when nothing matched exactly
+  if(words.length && libMode==='all' && libList.length && !libList.some(s=>!hidden.has(s.k) && match(s))){
+    const alts=words.map(w=>[w, ...closeWords(w)]);
+    if(alts.some(a=>a.length>1)){ close=alts; match = s => alts.every(a=>a.some(w=>s.search.includes(w))); }
+  }
   const box=$('results');
   if(!libList.length){ $('count').textContent=''; return; }
   box.innerHTML=''; const frag=document.createDocumentFragment(); let n=0, shown=0;
@@ -406,7 +434,7 @@ function doSearch(){
     if(libMode==='recent'){ for(const r of recent){ const s=songByKey(r.k); if(s) take(s,'sung '+ago(r.t)); } }
     else { const fav=libMode==='fav'; for(const s of libList){ if(fav ? favs.has(s.k) : !hidden.has(s.k)) take(s); } }
     const what = libMode==='fav' ? (n===1?' favorite':' favorites') : libMode==='recent' ? ' recently sung' : (n===1?' match':' matches');
-    $('count').textContent = n.toLocaleString()+what+(n>300?' — showing first 300, type more to narrow it down':'');
+    $('count').textContent = (close&&n ? 'No exact match for “'+typed.trim()+'”. Showing close spellings: ' : '') + n.toLocaleString()+what+(n>300?' — showing first 300, type more to narrow it down':'');
   }
   if(!n) box.innerHTML='<div class="empty">'+(words.length&&libMode!=='all'?'Nothing here matches that search':empty[libMode])+'</div>';
   else box.appendChild(frag);
