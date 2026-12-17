@@ -607,7 +607,8 @@ function renderPlaylists(){
   tools.innerHTML=`<button id="plBack">‹ All Playlists</button><h3></h3><span class="sp"></span><button id="plRename">Rename</button><button class="primary" id="plAll">Add all to tonight</button>
     <span class="brk"></span><button class="btn-del" id="plDups" title="Take off extra copies of the same song (the first one stays)">Remove Duplicates</button>
     <button id="plSelect" title="Tick several songs, then take them all off at once">${plSel.on?'Done Selecting':'☑ Select Songs'}</button>
-    ${plSel.on?`<button class="btn-del" id="plRemoveSel">Remove Selected (${plSel.picked.size})</button>`:''}`;
+    ${plSel.on?`<button class="btn-del" id="plRemoveSel">Remove Selected (${plSel.picked.size})</button>`:''}
+    <span class="brk"></span><b>Put in A–Z order by:</b><button id="plSortTitle">Song Title</button><button id="plSortArtist">Artist</button>`;
   tools.querySelector('h3').textContent=L.name+' ('+L.items.length+')';
   $('plDups').onclick=async()=>{
     const seen=new Set(), keep=[];
@@ -617,6 +618,14 @@ function renderPlaylists(){
     if(!confirm('Take '+n+' duplicate song'+(n===1?'':'s')+' off "'+L.name+'"? The first copy of each song stays. (Song files are not deleted.)')) return;
     L.items=keep; await savePl(); renderPlaylists(); toast('Removed '+n+' duplicate'+(n===1?'':'s')+' from "'+L.name+'".');
   };
+  const parts = it => { const s=songOf(it); if(s && s.title) return {artist:s.artist||'', title:s.title};
+    const n=itemName(it)||'', i=n.indexOf(' - '); return i>0 ? {artist:n.slice(0,i), title:n.slice(i+3)} : {artist:'', title:n}; };
+  const sortList = async by => {   // saved order changes, like moving songs with ▲ ▼
+    const c=collator.compare, keyed=L.items.map(it=>({it, p:parts(it)}));
+    keyed.sort(by==='title' ? (a,b)=>c(a.p.title,b.p.title)||c(a.p.artist,b.p.artist) : (a,b)=>c(a.p.artist||'\uffff',b.p.artist||'\uffff')||c(a.p.title,b.p.title));
+    L.items=keyed.map(x=>x.it); await savePl(); renderPlaylists();
+    toast('“'+L.name+'” is now in A–Z order by '+(by==='title'?'song title':'artist')+'.', 3500); };
+  $('plSortTitle').onclick=()=>sortList('title'); $('plSortArtist').onclick=()=>sortList('artist');
   $('plSelect').onclick=()=>{ plSel.on=!plSel.on; plSel.picked.clear(); renderPlaylists(); };
   if(plSel.on) $('plRemoveSel').onclick=async()=>{
     const n=plSel.picked.size; if(!n) return toast('Tick the songs to take off first.');
