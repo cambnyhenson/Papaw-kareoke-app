@@ -1,7 +1,9 @@
 // "Make karaoke from a regular song": vocal-removal models, the separator process, and lyrics.
 // Models are from Ultimate Vocal Remover's public model list (github.com/TRvlvr/model_repo); each file is
 // checked with UVR's own fingerprint (MD5 of its last 10,000 KB) before it's used.
-const { app, utilityProcess } = require('electron');
+const { app } = require('electron');
+const { fork } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const fsp = require('fs/promises');
 const crypto = require('crypto');
@@ -39,21 +41,41 @@ async function ensureModel(name, onProgress) {
 }
 
 let proc = null;
-/** Remove the vocals. L/R: ArrayBuffers of Float32 at 44.1 kHz. Resolves {L,R} ArrayBuffers. */
-function separate(modelPath, cfg, L, R, onProgress) {
-  return new Promise((res, rej) => {
-    const p = utilityProcess.fork(path.join(__dirname, 'separator-host.js'), [], { serviceName: 'Vocal remover', stdio: 'pipe' });
-    proc = p; let done = false, errOut = '';
-    p.stderr && p.stderr.on('data', d => { errOut = (errOut + d).slice(-2000); });
-    p.stdout && p.stdout.on('data', d => { errOut = (errOut + d).slice(-2000); });
-    p.on('message', m => {
-      if (m.progress != null) onProgress && onProgress(m.progress);
-      else if (m.done) { done = true; res(m.done); p.kill(); }
-      else if (m.error) { done = true; rej(new Error(m.error)); p.kill(); }
+/** The Node.js that runs the vocal remover: the node.exe shipped in the app's resources (KP_NODE for tests). */
+function nodePath() {
+  if (process.env.KP_NODE) return process.env.KP_NODE;
+  const shipped = path.join(process.resourcesPath || '', 'node', process.platform === 'win32' ? 'node.exe' : 'node');
+  if (fs.existsSync(shipped)) return shipped;
+  return 'node';   // development
+}
+/** Remove the vocals. job: { mode, models:{karaoke,all} (paths), cfgs, L, R }. Resolves {L,R,key,bpm,env,...}.
+ *  The audio goes to the Node process through temporary files (only small JSON messages are sent): Electron and
+ *  Node use different versions of their internal message format. */
+async function separate(jobData, onProgress) {
+  const dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'bk-sep-'));
+  const put = async (name, ab) => { const f = path.join(dir, name); await fsp.writeFile(f, Buffer.from(ab)); return f; };
+  const take = async f => { const b = await fsp.readFile(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+  try {
+    const job = { mode: jobData.mode, models: jobData.models, cfgs: jobData.cfgs, dir, L: await put('in-L.f32', jobData.L), R: await put('in-R.f32', jobData.R) };
+    const out = await new Promise((res, rej) => {
+      const script = path.join(__dirname, 'separator-host.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');   // plain Node can't read inside app.asar
+      const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+      const p = fork(script, [], { execPath: nodePath(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, env });
+      proc = p; let done = false, errOut = '';
+      p.stderr && p.stderr.on('data', d => { errOut = (errOut + d).slice(-2000); });
+      p.stdout && p.stdout.on('data', d => { errOut = (errOut + d).slice(-2000); });
+      p.on('message', m => {
+        if (m.progress != null) onProgress && onProgress(m.progress);
+        else if (m.done) { done = true; res(m.done); p.kill(); }
+        else if (m.error) { done = true; rej(new Error(m.error)); p.kill(); }
+      });
+      p.on('error', e => { if (!done) { done = true; rej(new Error('Could not start the vocal remover: ' + e.message)); } });
+      p.on('exit', (code, sig) => { if (proc === p) proc = null;
+        if (!done) rej(p.cancelled ? Object.assign(new Error('Cancelled'), { cancelled: true }) : Object.assign(new Error('The vocal remover stopped (' + (code ?? sig) + ')'), { detail: errOut.trim() })); });
+      p.send(job);
     });
-    p.on('exit', code => { if (proc === p) proc = null; if (!done) rej(p.cancelled ? Object.assign(new Error('Cancelled'), { cancelled: true }) : Object.assign(new Error('The vocal remover stopped (' + code + ')'), { detail: errOut.trim() })); });
-    p.postMessage({ modelPath, cfg, L, R });
-  });
+    return { ...out, L: await take(out.L), R: await take(out.R), env: await take(out.env) };
+  } finally { fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
 function cancel() { if (proc) { proc.cancelled = true; proc.kill(); return true; } return false; }
 

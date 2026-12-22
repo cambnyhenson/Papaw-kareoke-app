@@ -26,6 +26,7 @@
       "separator-host.js",
       "made.js",
       "mdx.js",
+      "analyze.js",
       "playlists.js",
       "report.json",
       "reports.js",
@@ -67,7 +68,20 @@
       }
     ],
     "asarUnpack": [
-      "node_modules/onnxruntime-node/**"
+      "analyze.js",
+      "mdx.js",
+      "node_modules/onnxruntime-common/**",
+      "node_modules/onnxruntime-node/**",
+      "separator-host.js"
+    ],
+    "extraResources": [
+      {
+        "from": "build/node",
+        "to": "node",
+        "filter": [
+          "**/*"
+        ]
+      }
     ]
   },
   "devDependencies": {

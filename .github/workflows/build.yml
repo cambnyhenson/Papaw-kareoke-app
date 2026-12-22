@@ -51,6 +51,13 @@ jobs:
             echo "::warning::REPORT_TOKEN secret not set - Report a Problem will save reports but cannot send them"
           fi
       # Build only; latest.yml (what installed apps read to find updates) is written to dist/.
+      - name: Ship Node.js for the vocal remover
+        shell: bash
+        run: |
+          mkdir -p build/node
+          cp "$(node -p process.execPath)" build/node/node.exe
+          cp "$(dirname "$(node -p process.execPath)")/LICENSE" build/node/LICENSE 2>/dev/null || true
+          ./build/node/node.exe --version
       - name: Build installer
         run: npx electron-builder --win --publish never
       # Gate: run the built Windows app against the test songs. If anything fails, nothing is

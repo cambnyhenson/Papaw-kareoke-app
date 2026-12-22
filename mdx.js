@@ -61,7 +61,7 @@ async function separate(ort, modelPath, cfg, L, R, onProgress, isCancelled) {
   mixL.set(L, trim); mixR.set(R, trim);
   const outL = new Float32Array(n + pad), outR = new Float32Array(n + pad);
 
-  // enableCpuMemArena:false - inside Electron, ONNX Runtime's reused memory pool crashes the process on the 2nd run
+  // enableCpuMemArena:false keeps memory use lower on an 8 GB computer
   const opts = { executionMode: 'sequential', graphOptimizationLevel: 'all', enableCpuMemArena: false };
   const session = await ort.InferenceSession.create(modelPath, opts);
   const inName = session.inputNames[0], outName = session.outputNames[0];

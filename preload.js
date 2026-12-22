@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('api', {
   madeReadTemp: f => ipcRenderer.invoke('made-read-temp', f),
   madeSeparate: (L, R, model) => ipcRenderer.invoke('made-separate', L, R, model),
   madeLyrics: (artist, title, duration) => ipcRenderer.invoke('made-lyrics', artist, title, duration),
+  madeAlign: (lrc, env) => ipcRenderer.invoke('made-align', lrc, env),
   madeSave: (folderId, name, mp3, lrc) => ipcRenderer.invoke('made-save', folderId, name, mp3, lrc),
   madeCancel: () => ipcRenderer.invoke('made-cancel'),
   onMadeProgress: cb => ipcRenderer.on('made-progress', (_e, p) => cb(p)),

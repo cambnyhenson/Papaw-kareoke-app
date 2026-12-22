@@ -174,16 +174,27 @@ const made = require('./made');
 const madeTmp = new Set();
 ipcMain.handle('made-audio', async (e, url) => { const f = await youtube.downloadAudio(url, p => ytSend(e, 'made-progress', { step: 'download', p })); madeTmp.add(path.dirname(f)); return f; });
 ipcMain.handle('made-read-temp', async (_e, f) => { if (![...madeTmp].some(d => path.dirname(f) === d)) throw new Error('not a download'); return fs.readFile(f); });
-ipcMain.handle('made-separate', async (e, L, R, model) => {
-  const m = made.MODELS[model] || made.MODELS.karaoke;
-  const file = await made.ensureModel(model in made.MODELS ? model : 'karaoke', p => ytSend(e, 'made-progress', { step: 'model', p }));
-  const t = Date.now();
-  let out; try { out = await made.separate(file, m.cfg, L, R, p => ytSend(e, 'made-progress', { step: 'separate', p })); }
+ipcMain.handle('made-separate', async (e, L, R, mode) => {
+  mode = mode === 'all' ? 'all' : 'karaoke';
+  const need = [mode], models = {};
+  for (let i = 0; i < need.length; i++) models[need[i]] = await made.ensureModel(need[i], p => ytSend(e, 'made-progress', { step: 'model', p: (i + p) / need.length }));
+  const cfgs = { karaoke: made.MODELS.karaoke.cfg, all: made.MODELS.all.cfg }, t = Date.now();
+  let out; try { out = await made.separate({ mode, models, cfgs, L, R }, p => ytSend(e, 'made-progress', { step: 'separate', p })); }
   catch (err) { if (err.detail) log('error', 'vocal remover output:', err.detail); throw err; }
-  log('info', 'made: vocals removed in', Math.round((Date.now() - t) / 1000), 's with', m.file);
+  log('info', 'made: vocals removed in', Math.round((Date.now() - t) / 1000), 's, mode', mode, '- key', out.key, '- tempo', out.bpm);
   return out;
 });
 ipcMain.handle('made-lyrics', (_e, artist, title, duration) => made.findLyrics(artist, title, duration));
+// line the lyrics' timing up with where the singing actually is in this recording
+ipcMain.handle('made-align', (_e, lrc, env) => {
+  const A = require('./analyze'), stamp = /\[(\d+):(\d+(?:[.:]\d+)?)\]/g, lines = [];
+  for (const raw of String(lrc).split(/\r?\n/)) { const m = raw.match(/^\[(\d+):(\d+(?:[.:]\d+)?)\]/); if (m && raw.replace(/\[[^\]]*\]/g, '').trim()) lines.push({ t: +m[1] * 60 + parseFloat(m[2].replace(':', '.')) }); }
+  const r = A.lyricOffset(lines, new Float32Array(env));
+  const off = Math.abs(r.offset) >= 0.3 && r.sure >= 1.2 && r.gain > 0 ? r.offset : 0;
+  const fix = (_m, mm, ss) => { const t = Math.max(0, +mm * 60 + parseFloat(ss.replace(':', '.')) + off); return '[' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + (t % 60).toFixed(2).padStart(5, '0') + ']'; };
+  log('info', 'made: lyrics', off ? 'moved ' + off.toFixed(2) + ' s' : 'already in time', '(sure ' + r.sure + ')');
+  return { lrc: off ? String(lrc).replace(stamp, fix) : String(lrc), offset: off };
+});
 ipcMain.handle('made-save', async (_e, folderId, name, mp3, lrc) => {
   const root = await library.root(folderId); if (!root) throw new Error('The song drive isn’t plugged in');
   const out = await made.save(path.join(root, 'Made Karaoke'), name, mp3, lrc);

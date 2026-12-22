@@ -512,16 +512,18 @@ async function makeKaraoke(f, name){
     const sep=await window.api.madeSeparate(pcm.L.buffer, pcm.R.buffer, $('ytModel').value); if(!alive()) return;
     ytUI('Looking for the lyrics…', 90);
     const nm=splitName(name), ly=await window.api.madeLyrics(nm.artist, nm.title, pcm.secs).catch(()=>null);
-    const head=`[ti:${nm.title}]\n[ar:${nm.artist}]\n[by:The Butcher Karaoke]\n`;
-    const lrc=head+(ly&&ly.synced ? ly.synced : '');
+    let body=ly&&ly.synced ? ly.synced : '', moved=0;
+    if(body){ ytUI('Lining the words up with the singing…', 92); const al=await window.api.madeAlign(body, sep.env); body=al.lrc; moved=al.offset; }
+    const head=`[ti:${nm.title}]\n[ar:${nm.artist}]\n[key:${sep.key||''}]\n[bpm:${sep.bpm||''}]\n[by:The Butcher Karaoke]\n`;
+    const lrc=head+body;
     ytUI('Saving…', 94);
     const mp3=await encodeMp3(new Float32Array(sep.L), new Float32Array(sep.R)); if(!alive()) return;
     const out=await window.api.madeSave(f.id, name, mp3, lrc);
     await loadIndex();
     const s=library.get(pathIndex.get(out.toLowerCase()));
     yt.out=s||null; yt.step='done';
-    const lyr = ly&&ly.synced ? 'with lyrics' : 'but no timed lyrics were found for it (the title shows on the TV instead)';
-    ytUI('✓ Made “'+name+'” '+lyr+'. It’s in the library under Made Karaoke.', 100);
+    const lyr = ly&&ly.synced ? 'with lyrics'+(moved?' (timing adjusted '+(moved>0?'+':'')+moved.toFixed(1)+' s to match this recording)':'') : 'but no timed lyrics were found for it (the title shows on the TV instead)';
+    ytUI('✓ Made “'+name+'” '+lyr+'. Key of '+(sep.key||'?')+'. It’s in the library under Made Karaoke.', 100);
     if($('ytModal').style.display==='none') toast('Karaoke track ready: “'+name+'”', 6000);
   }catch(e){ if(!alive()) return; yt.step='name'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('make karaoke: '+m); ytUI(/Cancelled/.test(m)?'Stopped.':'Couldn’t make it: '+m, 0); }
 }
@@ -1540,15 +1542,30 @@ function drawScreen(canvas, stretch){
 /* Made-karaoke lyrics: timed lines (LRC). The line being sung lights up gold from left to right;
    the next two lines wait below in white. Title and a count-in before the singing starts. */
 function parseLrc(text){
-  const lines=[]; let off=0, ti='', ar='';
+  const lines=[]; let off=0, ti='', ar='', key='', bpm=0;
   for(const raw of String(text).replace(/^\ufeff/,'').split(/\r?\n/)){
-    const m=raw.match(/^\[(ti|ar|offset):(.*)\]\s*$/i); if(m){ const k=m[1].toLowerCase(); if(k==='offset') off=(+m[2]||0)/1000; else if(k==='ti') ti=m[2].trim(); else ar=m[2].trim(); continue; }
+    const m=raw.match(/^\[(ti|ar|offset|key|bpm):(.*)\]\s*$/i); if(m){ const k=m[1].toLowerCase(), v=m[2].trim();
+      if(k==='offset') off=(+v||0)/1000; else if(k==='ti') ti=v; else if(k==='ar') ar=v; else if(k==='key') key=v; else bpm=+v||0; continue; }
     const stamps=[...raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)]; if(!stamps.length) continue;
     const words=raw.replace(/\[[^\]]*\]/g,'').trim();
     for(const s of stamps) lines.push({t:+s[1]*60 + parseFloat(s[2].replace(':','.')), text:words});
   }
   lines.sort((a,b)=>a.t-b.t); for(const l of lines) l.t=Math.max(0,l.t-off);
-  return {lines:lines.filter(l=>l.text), ti, ar};
+  return {lines:lines.filter(l=>l.text), ti, ar, key, bpm};
+}
+const KEYS=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
+function keyLine(key, shift){   // "Key of G", or "Key of G · singing in F" after a key change
+  const m=String(key).match(/^([A-G][#b]?)(.*)$/), i=m?KEYS.indexOf(m[1]):-1;
+  if(!shift || i<0) return 'Key of '+key;
+  return 'Key of '+key+'  ·  singing in '+KEYS[((i+shift)%12+12)%12]+m[2];
+}
+// count-in pace: one block per beat, kept between 60 and 120 beats a minute (fast songs count every other beat)
+function countBeat(bpm){ if(!bpm) return 1; while(bpm>120) bpm/=2; while(bpm<60) bpm*=2; return 60/bpm; }
+function drawCountIn(c, W, H, left, beat){   // 4 blocks; one goes out each beat, the last one at the first word
+  const n=4, on=Math.min(n, Math.ceil(left/beat)), size=H*0.09, gap=size*0.45, x0=W/2-(n*size+(n-1)*gap)/2, y=H*0.66;
+  for(let i=0;i<n;i++){ const x=x0+i*(size+gap);
+    c.lineWidth=Math.max(2,size/12); c.strokeStyle='#FFD23F'; c.fillStyle='#FFD23F';
+    if(i<on) c.fillRect(x,y,size,size); else c.strokeRect(x,y,size,size); }
 }
 function drawLyrics(c, W, H, sg, pos){
   const g=c.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0b1d5c'); g.addColorStop(1,'#050b26'); c.fillStyle=g; c.fillRect(0,0,W,H);
@@ -1557,12 +1574,18 @@ function drawLyrics(c, W, H, sg, pos){
   let i=-1; for(let k=0;k<L.length;k++){ if(L[k].t<=pos) i=k; else break; }
   const next=L[i+1];
   // title card before the singing (and in long gaps), with a count-in for the last 3 seconds
-  if(!L.length || (i<0 && (!next || next.t-pos>0)) || (i>=0 && next && next.t-pos>6 && pos-L[i].t>Math.max(4,L[i].text.length*0.12))){
-    c.fillStyle='#FFD23F'; c.font=fontFor(H/11); c.fillText(s.title||sg.item.name, W/2, H*0.36, W*0.92);
-    c.fillStyle='#FFFFFF'; c.font=fontFor(H/16); c.fillText(s.artist||'', W/2, H*0.5, W*0.92);
-    if(!L.length){ c.font=fontFor(H/22); c.fillText('♪ No lyrics for this song yet ♪', W/2, H*0.68, W*0.92); return; }
-    if(next){ const left=next.t-pos; if(left<=3){ const dots=Math.ceil(left); c.fillStyle='#FFD23F'; c.font=fontFor(H/9); c.fillText('●'.repeat(Math.max(1,dots)), W/2, H*0.7); }
-      else { c.font=fontFor(H/18); c.fillStyle='#FFFFFF'; c.fillText(next.text, W/2, H*0.72, W*0.92); } }
+  // title card: before the first line, and in long instrumental breaks (count-in blocks before the singing comes back)
+  const lineDone = l => Math.max(3, l.text.length*0.12), beat=countBeat((sg.lyrics||{}).bpm);
+  const inBreak = i>=0 && next && (next.t-L[i].t) > lineDone(L[i]) + 4*beat + 2 && pos > L[i].t + lineDone(L[i]);
+  if(!L.length || i<0 || inBreak){
+    const ly=sg.lyrics||{};
+    c.fillStyle='#FFD23F'; c.font=fontFor(H/11); c.fillText(s.title||sg.item.name, W/2, H*0.30, W*0.92);
+    c.fillStyle='#FFFFFF'; c.font=fontFor(H/16); c.fillText(s.artist||'', W/2, H*0.43, W*0.92);
+    if(ly.key){ c.font=fontFor(H/20); c.fillText(keyLine(ly.key, sg.item.key), W/2, H*0.53, W*0.92); }
+    if(!L.length){ c.font=fontFor(H/22); c.fillText('♪ No lyrics for this song yet ♪', W/2, H*0.70, W*0.92); return; }
+    if(next){ const left=next.t-pos, beat=countBeat(ly.bpm), count=4*beat;
+      if(left<=count){ drawCountIn(c, W, H, left, beat); }
+      else { c.font=fontFor(H/18); c.fillStyle='#FFFFFF'; c.fillText(next.text, W/2, H*0.74, W*0.92); } }
     return;
   }
   const show=[L[i], L[i+1], L[i+2]].filter(Boolean);
@@ -1681,7 +1704,7 @@ $('guideToc').addEventListener('click', e=>{ const a=e.target.closest('a'); if(!
   document.getElementById(a.getAttribute('href').slice(1)).scrollIntoView({behavior:'smooth'}); });
 window.api.onOpenGuide && window.api.onOpenGuide(()=>openGuide());
 
-window.__kp={syncChunk,autoSync,syncAccumulate,syncPeak,syncReset,songLevel,engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs,renderPlaylist};
+window.__kp={parseLrc,drawLyrics,syncChunk,autoSync,syncAccumulate,syncPeak,syncReset,songLevel,engine,cdg,library:()=>library,playItem,playlist:()=>playlist,loadIndex,rescan,parseName,song:()=>song,tv:()=>tv,rec,recMix,applyRecMix,saved:()=>saved,recState,showRecordings,burn,toCdAudio,backup,runBackup,showTake,lastTake:()=>lastTake,songPrefs:()=>songPrefs,renderPlaylist};
 
 $('burnLevel').checked=localStorage.getItem('kp.burnLevel')!=='0'; $('burnLevel').onchange=e=>localStorage.setItem('kp.burnLevel', e.target.checked?'1':'0');
 
