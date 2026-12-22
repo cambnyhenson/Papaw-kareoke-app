@@ -1,0 +1,91 @@
+// "Make karaoke from a regular song": vocal-removal models, the separator process, and lyrics.
+// Models are from Ultimate Vocal Remover's public model list (github.com/TRvlvr/model_repo); each file is
+// checked with UVR's own fingerprint (MD5 of its last 10,000 KB) before it's used.
+const { app, utilityProcess } = require('electron');
+const path = require('path');
+const fsp = require('fs/promises');
+const crypto = require('crypto');
+
+const MODELS = {
+  karaoke: { file: 'UVR_MDXNET_KARA_2.onnx', md5: '1d64a6d2c30f709b8c9b4ce1366d96ee', size: 52786726,
+    cfg: { nFft: 5120, dimF: 2048, dimT: 256, compensate: 1.065, primary: 'Instrumental' } },   // takes out the lead singer, keeps backing singers
+  all: { file: 'UVR-MDX-NET-Inst_HQ_3.onnx', md5: '55657dd70583b0fedfba5f67df11d711', size: 66759214,
+    cfg: { nFft: 6144, dimF: 3072, dimT: 256, compensate: 1.022, primary: 'Instrumental' } },   // takes out all singing
+};
+const URL_BASE = 'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/';
+const modelDir = () => process.env.KP_MODELS || path.join(app.getPath('userData'), 'models');
+
+async function uvrHash(file) {
+  const fh = await fsp.open(file, 'r');
+  try { const st = await fh.stat(), len = Math.min(st.size, 10000 * 1024), buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, st.size - len); return crypto.createHash('md5').update(buf).digest('hex'); }
+  finally { await fh.close(); }
+}
+
+/** Path of the model, downloading it the first time. onProgress(0..1). */
+async function ensureModel(name, onProgress) {
+  const m = MODELS[name]; if (!m) throw new Error('Unknown model');
+  const file = path.join(modelDir(), m.file);
+  try { if ((await fsp.stat(file)).size === m.size) return file; } catch {}
+  await fsp.mkdir(modelDir(), { recursive: true });
+  const r = await fetch(URL_BASE + m.file, { redirect: 'follow' });
+  if (!r.ok || !r.body) throw new Error('Could not download the vocal remover (' + r.status + '). Check the internet connection.');
+  const tmp = file + '.part', fh = await fsp.open(tmp, 'w'); let got = 0;
+  try { for await (const chunk of r.body) { await fh.write(chunk); got += chunk.length; onProgress && onProgress(Math.min(1, got / m.size)); } }
+  finally { await fh.close(); }
+  if (got !== m.size || await uvrHash(tmp) !== m.md5) { await fsp.unlink(tmp).catch(() => {}); throw new Error('The downloaded vocal remover didn’t check out. Try again.'); }
+  await fsp.rename(tmp, file);
+  return file;
+}
+
+let proc = null;
+/** Remove the vocals. L/R: ArrayBuffers of Float32 at 44.1 kHz. Resolves {L,R} ArrayBuffers. */
+function separate(modelPath, cfg, L, R, onProgress) {
+  return new Promise((res, rej) => {
+    const p = utilityProcess.fork(path.join(__dirname, 'separator-host.js'), [], { serviceName: 'Vocal remover', stdio: 'pipe' });
+    proc = p; let done = false, errOut = '';
+    p.stderr && p.stderr.on('data', d => { errOut = (errOut + d).slice(-2000); });
+    p.stdout && p.stdout.on('data', d => { errOut = (errOut + d).slice(-2000); });
+    p.on('message', m => {
+      if (m.progress != null) onProgress && onProgress(m.progress);
+      else if (m.done) { done = true; res(m.done); p.kill(); }
+      else if (m.error) { done = true; rej(new Error(m.error)); p.kill(); }
+    });
+    p.on('exit', code => { if (proc === p) proc = null; if (!done) rej(p.cancelled ? Object.assign(new Error('Cancelled'), { cancelled: true }) : Object.assign(new Error('The vocal remover stopped (' + code + ')'), { detail: errOut.trim() })); });
+    p.postMessage({ modelPath, cfg, L, R });
+  });
+}
+function cancel() { if (proc) { proc.cancelled = true; proc.kill(); return true; } return false; }
+
+/* Lyrics with line timings from LRCLIB (lrclib.net, a free open lyrics database). */
+const LRC = process.env.KP_LRCLIB || 'https://lrclib.net';
+const UA = { 'User-Agent': 'The Butcher Karaoke (github.com/cambnyhenson/Papaw-kareoke-app)' };
+async function findLyrics(artist, title, duration) {
+  const q = s => encodeURIComponent(String(s || '').trim());
+  const tryGet = async url => { try { const r = await fetch(url, { headers: UA }); if (!r.ok) return null; return await r.json(); } catch { return null; } };
+  if (artist && title) {
+    const one = await tryGet(`${LRC}/api/get?artist_name=${q(artist)}&track_name=${q(title)}${duration ? '&duration=' + Math.round(duration) : ''}`);
+    if (one && one.syncedLyrics) return { synced: one.syncedLyrics, source: 'lrclib' };
+  }
+  const list = await tryGet(`${LRC}/api/search?q=${q((artist ? artist + ' ' : '') + title)}`);
+  if (Array.isArray(list)) {
+    const ok = list.filter(x => x.syncedLyrics && (!duration || !x.duration || Math.abs(x.duration - duration) <= 8));
+    if (ok.length) return { synced: ok[0].syncedLyrics, source: 'lrclib' };
+    const plain = list.find(x => x.plainLyrics); if (plain) return { plain: plain.plainLyrics, source: 'lrclib' };
+  }
+  return null;
+}
+
+const cleanName = s => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 120);
+/** Save "<name>.mp3" + "<name>.lrc" in dir; returns their paths. */
+async function save(dir, name, mp3, lrc) {
+  name = cleanName(name); if (!name) throw new Error('Please type a name for the song');
+  await fsp.mkdir(dir, { recursive: true });
+  let base = name, n = 2; const exists = p => fsp.stat(p).then(() => true, () => false);
+  while (await exists(path.join(dir, base + '.mp3'))) base = `${name} (${n++})`;
+  const a = path.join(dir, base + '.mp3'), l = path.join(dir, base + '.lrc');
+  await fsp.writeFile(l, '\ufeff' + lrc, 'utf8'); await fsp.writeFile(a, Buffer.from(mp3));
+  return { audio: a, lrc: l };
+}
+
+module.exports = { MODELS, ensureModel, separate, cancel, findLyrics, save };

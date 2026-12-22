@@ -27,6 +27,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip   # CPU runtime is in the package; skip the optional GPU downloads
       - name: Set version
         id: v
         shell: bash
@@ -59,6 +61,11 @@ jobs:
           APP_EXE: dist/win-unpacked/The Butcher Karaoke.exe
         run: node test/ci-smoke.mjs
       # WMA songs use Windows' own decoder (Media Foundation); a broken WMA path blocks the release too.
+      - name: Vocal remover check (downloads the real model)
+        shell: bash
+        env:
+          APP_EXE: dist/win-unpacked/The Butcher Karaoke.exe
+        run: node test/made-ci.mjs
       - name: WMA playback check
         shell: bash
         env:

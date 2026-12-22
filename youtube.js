@@ -123,6 +123,16 @@ async function download(url, dir, name, onProgress) {
   } finally { fsp.rm(work, { recursive: true, force: true }).catch(() => {}); }
 }
 
+/** Just the sound (for "make karaoke"): into a temp folder. Returns the file path. */
+async function downloadAudio(url, onProgress) {
+  url = checkUrl(url); await ensure();
+  const work = await fsp.mkdtemp(path.join(app.getPath('temp'), 'bk-made-'));
+  const pct = l => { const m = l.match(/\[download\]\s+([\d.]+)%/); if (m) onProgress && onProgress(Math.min(100, +m[1]) / 100); };
+  await run(['-f', 'ba[ext=m4a]/ba', '-o', path.join(work, 'a.%(ext)s'), url], pct);
+  const f = (await fsp.readdir(work)).find(n => /^a\./.test(n)); if (!f) throw new Error('The song didn’t download');
+  return path.join(work, f);
+}
+
 function cancel() { if (current) { current.kill(); return true; } return false; }
 
-module.exports = { info, download, cancel };
+module.exports = { info, download, downloadAudio, cancel };

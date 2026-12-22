@@ -236,7 +236,7 @@ function buildLibrary(){
     for(const rel of rawFiles[f.id]||[]){
       const e=ext(rel), base=stripExt(rel).toLowerCase(), key=f.id+'|'+rel;
       let g=groups.get(base); if(!g){ g={}; groups.set(base,g); }
-      if(e==='zip') g.zip=key; else if(e==='cdg') g.cdg=key; else if(AUDIO.includes(e)) g.audio=key; else if(VIDEO.includes(e)) g.video=key;
+      if(e==='zip') g.zip=key; else if(e==='cdg') g.cdg=key; else if(e==='lrc') g.lrc=key; else if(AUDIO.includes(e)) g.audio=key; else if(VIDEO.includes(e)) g.video=key;
     }
     const add=(key,type,parts)=>{
       const rel=key.slice(key.indexOf('|')+1), file=stripExt(rel.split('/').pop());
@@ -250,6 +250,7 @@ function buildLibrary(){
     for(const g of groups.values()){
       if(g.zip) add(g.zip,'zip',{zip:g.zip});
       if(g.audio && g.cdg) add(g.audio,'mp3g',{audio:g.audio,cdg:g.cdg});
+      else if(g.audio && g.lrc) add(g.audio,'lrc',{audio:g.audio,lrc:g.lrc});   // made karaoke: music + timed lyrics
       else if(g.audio && !g.zip && !(g.video && /\.m4a$/i.test(g.audio))) add(g.audio,'audio',{audio:g.audio});
       const own = g.audio && !g.cdg && /\.m4a$/i.test(g.audio);   // video + its own .m4a sound file (YouTube songs)
       if(g.video) add(g.video,'video', own ? {video:g.video, audio:g.audio} : {video:g.video});
@@ -351,7 +352,7 @@ $('btnRescan').onclick=()=>rescan(null,false);
 $('nameOrder').onchange=e=>{ nameOrder=e.target.value; localStorage.setItem('kp.nameOrder',nameOrder); buildLibrary(); };
 
 /* ================= SEARCH ================= */
-const typeLabel={zip:'MP3+G',mp3g:'MP3+G',video:'Video',audio:'Audio only'};
+const typeLabel={zip:'MP3+G',mp3g:'MP3+G',video:'Video',audio:'Audio only',lrc:'Made'};
 /* Library views: All Songs, Favorites, Recently Sung, Duplicates. Favorites, hidden copies and the
    recently-sung list are kept by each song's full path on disk. */
 const loadSet = k => { try{ return new Set(JSON.parse(localStorage.getItem(k)||'[]').map(songKey)); }catch(e){ return new Set(); } };
@@ -459,13 +460,18 @@ function ytUI(status, pct){
   const s=yt.step;
   $('ytStatus').textContent=status||''; $('ytFill').style.width=(pct||0)+'%';
   $('ytUrl').disabled = s!=='url'; $('ytNameRow').style.display = s==='name'||s==='downloading'||s==='done' ? '' : 'none';
-  $('ytName').disabled = s!=='name'; $('ytFolder').disabled = s==='downloading'||s==='done'||s==='looking';
-  $('ytGo').style.display = s==='done' ? 'none' : ''; $('ytGo').disabled = s==='looking'||s==='downloading';
-  $('ytGo').textContent = s==='url'||s==='looking' ? 'Look It Up' : 'Download';
+  const busyNow = s==='looking'||s==='downloading'||s==='making';
+  $('ytName').disabled = s!=='name'; $('ytFolder').disabled = busyNow||s==='done';
+  for(const r of document.querySelectorAll('input[name=ytMode]')) r.disabled = busyNow||s==='done'; $('ytModel').disabled = busyNow||s==='done';
+  $('ytModelRow').style.display = ytMode()==='make' ? '' : 'none';
+  $('ytGo').style.display = s==='done' ? 'none' : ''; $('ytGo').disabled = busyNow;
+  $('ytGo').textContent = s==='url'||s==='looking' ? 'Look It Up' : ytMode()==='make' ? 'Make Karaoke' : 'Download';
+  $('ytHide').style.display = s==='making' ? '' : 'none';
   $('ytAddTonight').style.display = s==='done' ? '' : 'none';
-  $('ytCancel').textContent = s==='looking'||s==='downloading' ? 'Cancel' : 'Close';
+  $('ytCancel').textContent = busyNow ? 'Cancel' : 'Close';
 }
 function openYT(){
+  if(yt.step==='making'){ $('ytModal').style.display='flex'; return; }   // still working on one: just show it
   const fs=ytFolders();
   if(!fs.length) return toast('Plug in the song drive first. YouTube songs are saved onto it.', 6000);
   const sel=$('ytFolder'); sel.innerHTML=''; const want=localStorage.getItem('kp.ytFolder');
@@ -482,6 +488,43 @@ window.api.onYtStatus(t=>{ if(yt.step==='looking') ytUI(t); });
 window.api.onYtProgress(p=>{ if(yt.step==='downloading') ytUI('Downloading… '+Math.round(p)+'%', p); });
 $('ytUrl').onkeydown=e=>{ if(e.key==='Enter') $('ytGo').click(); };
 $('ytName').onkeydown=e=>{ if(e.key==='Enter') $('ytGo').click(); };
+const ytMode=()=>document.querySelector('input[name=ytMode]:checked').value;
+function splitName(n){ const i=n.indexOf(' - '); return i>0 ? {artist:n.slice(0,i).trim(), title:n.slice(i+3).trim()} : {artist:'', title:n.trim()}; }
+async function decode44(bytes){   // MDX models work at 44.1 kHz
+  const b=await new OfflineAudioContext(2,1,44100).decodeAudioData(bytes.buffer ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength) : bytes);
+  const L=b.getChannelData(0), R=b.numberOfChannels>1?b.getChannelData(1):L; return {L:Float32Array.from(L), R:Float32Array.from(R), secs:b.duration};
+}
+function encodeMp3(L,R){ return new Promise((res,rej)=>{ const w=new Worker('mp3-worker.js');
+  w.onmessage=e=>{ w.terminate(); e.data&&e.data.error ? rej(new Error(e.data.error)) : res(e.data); };
+  w.postMessage({type:'start', sampleRate:44100}); const step=44100*2;
+  for(let o=0;o<L.length;o+=step){ const l=L.slice(o,o+step), r=R.slice(o,o+step); w.postMessage({type:'data', l, r},[l.buffer,r.buffer]); }
+  w.postMessage({type:'stop'}); }); }
+window.api.onMadeProgress(m=>{ if(yt.step!=='making') return;
+  const map={download:[0,10,'Downloading the song…'], model:[10,15,'Getting the vocal remover ready (first time only, about 55 MB)…'], separate:[15,90,'Taking out the singer… this takes a few minutes']};
+  const [a,b,label]=map[m.step]||[0,0,'']; const pct=a+(b-a)*m.p; ytUI(label+' '+Math.round(pct)+'%', pct); });
+async function makeKaraoke(f, name){
+  const ticket=yt.ticket=(yt.ticket||0)+1, alive=()=>ticket===yt.ticket;
+  yt.step='making'; ytUI('Downloading the song…', 0);
+  try{
+    const file=await window.api.madeAudio(yt.url); if(!alive()) return;
+    ytUI('Reading the song…', 10);
+    const pcm=await decode44(await window.api.madeReadTemp(file)); if(!alive()) return;
+    const sep=await window.api.madeSeparate(pcm.L.buffer, pcm.R.buffer, $('ytModel').value); if(!alive()) return;
+    ytUI('Looking for the lyrics…', 90);
+    const nm=splitName(name), ly=await window.api.madeLyrics(nm.artist, nm.title, pcm.secs).catch(()=>null);
+    const head=`[ti:${nm.title}]\n[ar:${nm.artist}]\n[by:The Butcher Karaoke]\n`;
+    const lrc=head+(ly&&ly.synced ? ly.synced : '');
+    ytUI('Saving…', 94);
+    const mp3=await encodeMp3(new Float32Array(sep.L), new Float32Array(sep.R)); if(!alive()) return;
+    const out=await window.api.madeSave(f.id, name, mp3, lrc);
+    await loadIndex();
+    const s=library.get(pathIndex.get(out.toLowerCase()));
+    yt.out=s||null; yt.step='done';
+    const lyr = ly&&ly.synced ? 'with lyrics' : 'but no timed lyrics were found for it (the title shows on the TV instead)';
+    ytUI('✓ Made “'+name+'” '+lyr+'. It’s in the library under Made Karaoke.', 100);
+    if($('ytModal').style.display==='none') toast('Karaoke track ready: “'+name+'”', 6000);
+  }catch(e){ if(!alive()) return; yt.step='name'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('make karaoke: '+m); ytUI(/Cancelled/.test(m)?'Stopped.':'Couldn’t make it: '+m, 0); }
+}
 $('ytGo').onclick=async()=>{
   if(yt.step==='url'){
     const url=$('ytUrl').value.trim(); if(!url) return ytUI('Paste a YouTube link in the box first.');
@@ -498,6 +541,7 @@ $('ytGo').onclick=async()=>{
     const name=$('ytName').value.trim(); if(!name) return ytUI('Type a name for the song, like “Elvis Presley - How Great Thou Art”.');
     const f=ytFolders().find(x=>x.id===$('ytFolder').value) || ytFolders()[0];
     if(!f){ return ytUI('The song drive isn’t plugged in.'); }
+    if(ytMode()==='make') return makeKaraoke(f, name);
     yt.step='downloading'; ytUI('Starting the download…', 0);
     try{
       const out=await window.api.ytDownload(yt.url, f.id, name);
@@ -513,6 +557,7 @@ $('ytAddTonight').onclick=()=>{ if(yt.out) addToPlaylist(yt.out); $('ytModal').s
 $('ytCancel').onclick=()=>{
   if(yt.step==='looking'){ yt.ticket++; window.api.ytCancel(); yt.step='url'; ytUI(''); return; }   // also covers the first-time setup
   if(yt.step==='downloading'){ window.api.ytCancel(); return; }
+  if(yt.step==='making'){ if(confirm('Stop making this karaoke track?')){ yt.ticket++; window.api.madeCancel(); yt.step='name'; ytUI('Stopped.'); } return; }
   $('ytModal').style.display='none'; };
 
 /* ================= PLAYLIST (saved automatically) ================= */
@@ -734,7 +779,7 @@ async function playItem(it){
   busy(true,'Loading '+s.name+'…'+(isWma?' (WMA songs take a few seconds the first time)':''));
   window.api.log('info', 'play: '+s.name+' ['+s.type+'] key '+it.key+' — '+s.path);
   try{
-    let buf=null, cdgBytes=null, kind='cdg', videoAudio='engine';
+    let buf=null, cdgBytes=null, kind='cdg', videoAudio='engine', lyrics=null;
     if(s.type==='zip'){
       const z=await readZip(await readFile(s.zip));
       const a=z.find('.mp3')||z.find('.m4a')||z.find('.wav')||z.find('.ogg'), c=z.find('.cdg');
@@ -745,6 +790,9 @@ async function playItem(it){
       buf=await decode(a); cdgBytes=c;
     } else if(s.type==='audio'){
       buf=await decode(await readFile(s.audio)); kind='audio';
+    } else if(s.type==='lrc'){
+      const [a,l]=await Promise.all([readFile(s.audio), readFile(s.lrc)]);
+      buf=await decode(a); kind='lrc'; lyrics=parseLrc(new TextDecoder().decode(l));
     } else {
       kind='video'; const bytes=await readFile(s.video);
       videoUrl=URL.createObjectURL(new Blob([bytes])); video.src=videoUrl;
@@ -758,7 +806,7 @@ async function playItem(it){
     const lv = buf ? songLevel(buf) : {gain:1, rms:0};
     engine.setLevel(normOn ? lv.gain : 1);
     if(buf) window.api.log('info', 'level: '+dB(lv.gain)+(normOn?'':' (leveling off)'));
-    song={item:it, kind, videoAudio, level:lv.gain};
+    song={item:it, kind, videoAudio, level:lv.gain, lyrics, s};
     currentId=it.id; engine.semis = videoAudio==='element' ? 0 : it.key; engine.tempo = videoAudio==='element' ? 1 : (it.tempo||100)/100; video.playbackRate=engine.tempo;
     video.style.display = kind==='video' ? 'block':'none'; pCanvas.style.display = kind==='video' ? 'none':'block';
     $('np').textContent=it.name;
@@ -1473,7 +1521,7 @@ function drawScreen(canvas, stretch){
   const W=canvas.width, H=canvas.height;
   // what would be drawn; skip the redraw when it's the same as last time (videos change every frame)
   const n0=!song&&nextItem();
-  const key = song&&song.kind==='video' ? 'v'+video.currentTime : song&&song.kind==='cdg' ? 'c'+cdg.version : song ? 's'+song.item.name : 'i'+(n0?n0.name:'');
+  const key = song&&song.kind==='video' ? 'v'+video.currentTime : song&&song.kind==='cdg' ? 'c'+cdg.version : song&&song.kind==='lrc' ? 'l'+Math.round(engine.position()*30) : song ? 's'+song.item.name : 'i'+(n0?n0.name:'');
   if(canvas._drawn===key+W+'x'+H) return; canvas._drawn=key+W+'x'+H;   // (Stretch clears _drawn when it changes)
   const c=canvas.getContext('2d');
   c.fillStyle='#000'; c.fillRect(0,0,W,H);
@@ -1481,12 +1529,55 @@ function drawScreen(canvas, stretch){
     if(stretch){ c.imageSmoothingEnabled=true; c.drawImage(video,0,0,W,H); } else fit(c,W,H,video,video.videoWidth,video.videoHeight,true); return; }
   if(song && song.kind==='cdg'){
     if(stretch){ c.imageSmoothingEnabled=false; c.drawImage(cdg.canvas,6,12,288,192,0,0,W,H); } else fit(c,W,H,cdg.canvas,300,216,false); return; }
+  if(song && song.kind==='lrc'){ drawLyrics(c, W, H, song, engine.position()); return; }
   c.textAlign='center'; c.fillStyle='#fff';
   if(song){ c.font=`600 ${H/12|0}px Segoe UI,sans-serif`; wrapText(c, song.item.name, W/2, H/2, W*0.9, H/10); return; }
   const n=nextItem();
   c.fillStyle='#f2b134'; c.font=`600 ${H/10|0}px Segoe UI,sans-serif`; c.fillText('🎤 The Butcher Karaoke', W/2, H*0.38);
   if(n){ c.fillStyle='#fff'; c.font=`${H/18|0}px Segoe UI,sans-serif`; c.fillText('Up next', W/2, H*0.55);
     c.fillStyle='#fff'; c.font=`600 ${H/14|0}px Segoe UI,sans-serif`; wrapText(c, n.name, W/2, H*0.66, W*0.9, H/12); }
+}
+/* Made-karaoke lyrics: timed lines (LRC). The line being sung lights up gold from left to right;
+   the next two lines wait below in white. Title and a count-in before the singing starts. */
+function parseLrc(text){
+  const lines=[]; let off=0, ti='', ar='';
+  for(const raw of String(text).replace(/^\ufeff/,'').split(/\r?\n/)){
+    const m=raw.match(/^\[(ti|ar|offset):(.*)\]\s*$/i); if(m){ const k=m[1].toLowerCase(); if(k==='offset') off=(+m[2]||0)/1000; else if(k==='ti') ti=m[2].trim(); else ar=m[2].trim(); continue; }
+    const stamps=[...raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)]; if(!stamps.length) continue;
+    const words=raw.replace(/\[[^\]]*\]/g,'').trim();
+    for(const s of stamps) lines.push({t:+s[1]*60 + parseFloat(s[2].replace(':','.')), text:words});
+  }
+  lines.sort((a,b)=>a.t-b.t); for(const l of lines) l.t=Math.max(0,l.t-off);
+  return {lines:lines.filter(l=>l.text), ti, ar};
+}
+function drawLyrics(c, W, H, sg, pos){
+  const g=c.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0b1d5c'); g.addColorStop(1,'#050b26'); c.fillStyle=g; c.fillRect(0,0,W,H);
+  const L=(sg.lyrics&&sg.lyrics.lines)||[], s=sg.s||{}, fontFor=px=>`700 ${px|0}px Segoe UI,Arial,sans-serif`;
+  c.textAlign='center'; c.textBaseline='middle';
+  let i=-1; for(let k=0;k<L.length;k++){ if(L[k].t<=pos) i=k; else break; }
+  const next=L[i+1];
+  // title card before the singing (and in long gaps), with a count-in for the last 3 seconds
+  if(!L.length || (i<0 && (!next || next.t-pos>0)) || (i>=0 && next && next.t-pos>6 && pos-L[i].t>Math.max(4,L[i].text.length*0.12))){
+    c.fillStyle='#FFD23F'; c.font=fontFor(H/11); c.fillText(s.title||sg.item.name, W/2, H*0.36, W*0.92);
+    c.fillStyle='#FFFFFF'; c.font=fontFor(H/16); c.fillText(s.artist||'', W/2, H*0.5, W*0.92);
+    if(!L.length){ c.font=fontFor(H/22); c.fillText('♪ No lyrics for this song yet ♪', W/2, H*0.68, W*0.92); return; }
+    if(next){ const left=next.t-pos; if(left<=3){ const dots=Math.ceil(left); c.fillStyle='#FFD23F'; c.font=fontFor(H/9); c.fillText('●'.repeat(Math.max(1,dots)), W/2, H*0.7); }
+      else { c.font=fontFor(H/18); c.fillStyle='#FFFFFF'; c.fillText(next.text, W/2, H*0.72, W*0.92); } }
+    return;
+  }
+  const show=[L[i], L[i+1], L[i+2]].filter(Boolean);
+  let px=H/9; c.font=fontFor(px); const widest=Math.max(...show.map(l=>c.measureText(l.text).width)); if(widest>W*0.92) px*=W*0.92/widest;
+  const ys=[H*0.40, H*0.58, H*0.74];
+  show.forEach((l,k)=>{
+    c.font=fontFor(k===2?px*0.85:px); const y=ys[k], w=c.measureText(l.text).width, x0=W/2-w/2;
+    c.lineWidth=Math.max(2,px/12); c.strokeStyle='#000'; c.strokeText(l.text, W/2, y);
+    c.fillStyle='#FFFFFF'; c.fillText(l.text, W/2, y);
+    if(k===0){   // sung part in gold, wiping across over the line's time
+      const end=L[i+1]?L[i+1].t:l.t+Math.max(2,l.text.length*0.12), dur=Math.min(end-l.t, Math.max(1.2,l.text.length*0.11));
+      const p=Math.max(0,Math.min(1,(pos-l.t)/dur));
+      if(p>0){ c.save(); c.beginPath(); c.rect(x0-4,y-px,(w+8)*p,px*2); c.clip(); c.fillStyle='#FFD23F'; c.fillText(l.text, W/2, y); c.restore(); }
+    }
+  });
 }
 function wrapText(c, t, x, y, maxW, lh){
   const words=t.split(' '), lines=[]; let l='';
@@ -1596,3 +1687,8 @@ $('burnLevel').checked=localStorage.getItem('kp.burnLevel')!=='0'; $('burnLevel'
 
 $('syncRedo').onclick=()=>{ syncReset(); toast('Timing will be measured again during the next song.', 4000); };
 syncNote();
+
+for(const r of document.querySelectorAll('input[name=ytMode]')) r.onchange=()=>{ localStorage.setItem('kp.ytMode', r.value); ytUI($('ytStatus').textContent); };
+{ const m=localStorage.getItem('kp.ytMode'); const r=m&&document.querySelector('input[name=ytMode][value='+m+']'); if(r) r.checked=true; }
+$('ytModel').value=localStorage.getItem('kp.ytModel')||'karaoke'; $('ytModel').onchange=e=>localStorage.setItem('kp.ytModel', e.target.value);
+$('ytHide').onclick=()=>{ $('ytModal').style.display='none'; toast('Still working on it. You’ll get a message when it’s ready.', 5000); };

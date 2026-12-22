@@ -168,7 +168,31 @@ ipcMain.handle('yt-download', async (e, url, folderId, name) => {
   await library.addFiles(folderId, [out.video, out.audio]);   // straight into the library, no full rescan
   log('info', 'youtube: saved', out.video); return out.video;
 });
-app.on('will-quit', () => youtube.cancel());   // don't leave a download running after the app closes
+app.on('will-quit', () => youtube.cancel());
+// ---- Make karaoke from a regular song (download sound -> remove vocals -> lyrics -> save)
+const made = require('./made');
+const madeTmp = new Set();
+ipcMain.handle('made-audio', async (e, url) => { const f = await youtube.downloadAudio(url, p => ytSend(e, 'made-progress', { step: 'download', p })); madeTmp.add(path.dirname(f)); return f; });
+ipcMain.handle('made-read-temp', async (_e, f) => { if (![...madeTmp].some(d => path.dirname(f) === d)) throw new Error('not a download'); return fs.readFile(f); });
+ipcMain.handle('made-separate', async (e, L, R, model) => {
+  const m = made.MODELS[model] || made.MODELS.karaoke;
+  const file = await made.ensureModel(model in made.MODELS ? model : 'karaoke', p => ytSend(e, 'made-progress', { step: 'model', p }));
+  const t = Date.now();
+  let out; try { out = await made.separate(file, m.cfg, L, R, p => ytSend(e, 'made-progress', { step: 'separate', p })); }
+  catch (err) { if (err.detail) log('error', 'vocal remover output:', err.detail); throw err; }
+  log('info', 'made: vocals removed in', Math.round((Date.now() - t) / 1000), 's with', m.file);
+  return out;
+});
+ipcMain.handle('made-lyrics', (_e, artist, title, duration) => made.findLyrics(artist, title, duration));
+ipcMain.handle('made-save', async (_e, folderId, name, mp3, lrc) => {
+  const root = await library.root(folderId); if (!root) throw new Error('The song drive isn’t plugged in');
+  const out = await made.save(path.join(root, 'Made Karaoke'), name, mp3, lrc);
+  await library.addFiles(folderId, [out.audio, out.lrc]);
+  for (const d of madeTmp) fs.rm(d, { recursive: true, force: true }).catch(() => {}); madeTmp.clear();
+  log('info', 'made: saved', out.audio); return out.audio;
+});
+ipcMain.handle('made-cancel', () => { youtube.cancel(); return made.cancel(); });
+app.on('will-quit', () => made.cancel());   // don't leave a download running after the app closes
 ipcMain.handle('yt-cancel', () => youtube.cancel());
 const recLog = (what, p) => p.then(r => { log('info', 'recordings:', what); return r; });
 ipcMain.handle('rec-save', (_e, title, bytes, project) => recLog('saved ' + title, recs.save(title, bytes, project)));

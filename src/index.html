@@ -213,6 +213,7 @@
 <li>Check the <b>Song name</b> (Artist - Title) and fix it if needed, then click <b>Download</b>. A bar shows how far along it is; most songs take under a minute.</li>
 <li>When it says it's in the library, click <b>Add to Tonight's Playlist</b>, or find it later by searching like any other song.</li>
 </ol>
+<p><b>Making karaoke from a regular song</b> (one with the singer on it): in the same box, pick <b>Make karaoke from a regular song</b> before pasting the link. Next to <b>Take out</b>, choose <b>Just the lead singer</b> (keeps backing singers and choirs, best for gospel) or <b>All the singing</b>. Check the name is <b>Artist - Title</b> (it's used to find the words), then click <b>Make Karaoke</b>. The app downloads the song, takes the singer out, finds the words and saves it in a folder called <b>Made Karaoke</b> on the song drive, marked <b>Made</b> in the library. It takes a few minutes per song; <b>Keep Going in the Background</b> closes the box and a message pops up when it's ready. The very first time, the app also downloads its vocal remover (about 55 MB). On the TV the line being sung lights up gold. If no words can be found for a song, the title shows on the TV instead. A faint trace of the voice can sometimes still be heard on loud notes.</p>
 <p>The songs are saved on the song drive in a folder called <b>YouTube Songs</b>, so they work without the internet afterwards, and key change, speed and recording all work on them. The song drive has to be plugged in, and the computer needs internet while downloading. The very first time, the app also downloads its YouTube helper, which takes a little longer. If a video won't download, the box says why; some videos are blocked from downloading.</p></section>
 
 <section id="g-playlists"><h4>Saved playlists</h4>
@@ -359,14 +360,19 @@
 <div class="modal" id="ytModal" style="display:none">
   <div class="box" style="width:min(680px,94vw)" role="dialog" aria-labelledby="ytTitle">
     <h3 id="ytTitle">▶ Add a song from YouTube</h3>
-    <p class="mhelp">On YouTube, open the karaoke video, copy its address (the link at the top, or Share › Copy), and paste it here.</p>
+    <div class="mrow ytmodes">
+      <label class="chk"><input type="radio" name="ytMode" value="video" checked> <b>Get a karaoke video</b> (the video already has the words on it)</label>
+      <label class="chk"><input type="radio" name="ytMode" value="make"> <b>Make karaoke from a regular song</b> (the app takes the singer out and adds the words)</label>
+    </div>
+    <p class="mhelp">On YouTube, open the video, copy its address (the link at the top, or Share › Copy), and paste it here.</p>
     <input type="text" id="ytUrl" placeholder="Paste the YouTube link here" autocomplete="off">
     <div id="ytNameRow" style="display:none"><label class="mrow" for="ytName"><b>Song name</b> (Artist - Title):</label><input type="text" id="ytName" maxlength="120" autocomplete="off"></div>
     <div class="mrow" id="ytRowFolder">Save to: <select id="ytFolder"></select></div>
+    <div class="mrow" id="ytModelRow">Take out: <select id="ytModel"><option value="karaoke">Just the lead singer (keeps backing singers and choirs)</option><option value="all">All the singing</option></select></div>
     <div class="bigbar"><div id="ytFill"></div></div>
     <div class="mhelp" id="ytStatus"></div>
     <div class="mrow" style="justify-content:flex-end">
-      <button id="ytCancel">Close</button><button id="ytAddTonight">Add to Tonight’s Playlist</button><button class="primary" id="ytGo">Look It Up</button>
+      <button id="ytHide" title="Close this box; the track keeps being made">Keep Going in the Background</button><button id="ytCancel">Close</button><button id="ytAddTonight">Add to Tonight’s Playlist</button><button class="primary" id="ytGo">Look It Up</button>
     </div>
   </div>
 </div>

@@ -23,11 +23,17 @@
       "recordings.js",
       "wma.js",
       "youtube.js",
+      "separator-host.js",
+      "made.js",
+      "mdx.js",
       "playlists.js",
       "report.json",
       "reports.js",
       "src/**/*",
-      "build/icon.png"
+      "build/icon.png",
+      "!node_modules/onnxruntime-node/bin/napi-v*/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v*/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**"
     ],
     "directories": {
       "output": "dist"
@@ -59,6 +65,9 @@
         "repo": "Papaw-kareoke-app",
         "releaseType": "release"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**"
     ]
   },
   "devDependencies": {
@@ -68,6 +77,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "mdb-reader": "^3.2.2"
+    "mdb-reader": "^3.2.2",
+    "onnxruntime-node": "^1.31.1"
   }
 }

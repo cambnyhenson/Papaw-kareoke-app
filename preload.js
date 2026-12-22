@@ -18,6 +18,13 @@ contextBridge.exposeInMainWorld('api', {
   ytInfo: url => ipcRenderer.invoke('yt-info', url),
   ytDownload: (url, folderId, name) => ipcRenderer.invoke('yt-download', url, folderId, name),
   ytCancel: () => ipcRenderer.invoke('yt-cancel'),
+  madeAudio: url => ipcRenderer.invoke('made-audio', url),
+  madeReadTemp: f => ipcRenderer.invoke('made-read-temp', f),
+  madeSeparate: (L, R, model) => ipcRenderer.invoke('made-separate', L, R, model),
+  madeLyrics: (artist, title, duration) => ipcRenderer.invoke('made-lyrics', artist, title, duration),
+  madeSave: (folderId, name, mp3, lrc) => ipcRenderer.invoke('made-save', folderId, name, mp3, lrc),
+  madeCancel: () => ipcRenderer.invoke('made-cancel'),
+  onMadeProgress: cb => ipcRenderer.on('made-progress', (_e, p) => cb(p)),
   onYtStatus: cb => ipcRenderer.on('yt-status', (_e, t) => cb(t)),
   onYtProgress: cb => ipcRenderer.on('yt-progress', (_e, p) => cb(p)),     // -> Uint8Array
   hasTV: () => ipcRenderer.invoke('has-tv'),
