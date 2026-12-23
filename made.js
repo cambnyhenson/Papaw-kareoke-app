@@ -40,7 +40,7 @@ async function ensureModel(name, onProgress) {
   return file;
 }
 
-let proc = null;
+let proc = null, workDir = null, cancelGen = 0;   // cancelGen: bumped by Cancel, so a job that hasn't started its process yet stops too
 /** The Node.js that runs the vocal remover: the node.exe shipped in the app's resources (KP_NODE for tests). */
 function nodePath() {
   if (process.env.KP_NODE) return process.env.KP_NODE;
@@ -51,17 +51,21 @@ function nodePath() {
 /** Remove the vocals. job: { mode, models:{karaoke,all} (paths), cfgs, L, R }. Resolves {L,R,key,bpm,env,...}.
  *  The audio goes to the Node process through temporary files (only small JSON messages are sent): Electron and
  *  Node use different versions of their internal message format. */
-async function separate(jobData, onProgress) {
-  const dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'bk-sep-'));
+async function separate(jobData, onProgress, gen = cancelGen) {
+  const stopped = () => gen !== cancelGen, bail = () => { throw Object.assign(new Error('Cancelled'), { cancelled: true }); };
+  if (stopped()) bail();
+  const dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'bk-sep-')); workDir = dir;
   const put = async (name, ab) => { const f = path.join(dir, name); await fsp.writeFile(f, Buffer.from(ab)); return f; };
   const take = async f => { const b = await fsp.readFile(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
   try {
     const job = { mode: jobData.mode, models: jobData.models, cfgs: jobData.cfgs, dir, L: await put('in-L.f32', jobData.L), R: await put('in-R.f32', jobData.R) };
+    if (stopped()) bail();
     const out = await new Promise((res, rej) => {
       const script = path.join(__dirname, 'separator-host.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');   // plain Node can't read inside app.asar
       const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
       const p = fork(script, [], { execPath: nodePath(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, env });
       proc = p; let done = false, errOut = '';
+      if (stopped()) { p.cancelled = true; p.kill(); }
       p.stderr && p.stderr.on('data', d => { errOut = (errOut + d).slice(-2000); });
       p.stdout && p.stdout.on('data', d => { errOut = (errOut + d).slice(-2000); });
       p.on('message', m => {
@@ -75,9 +79,12 @@ async function separate(jobData, onProgress) {
       p.send(job);
     });
     return { ...out, L: await take(out.L), R: await take(out.R), env: await take(out.env) };
-  } finally { fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+  } finally { if (workDir === dir) workDir = null; fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
-function cancel() { if (proc) { proc.cancelled = true; proc.kill(); return true; } return false; }
+function cancel() { cancelGen++; if (proc) { proc.cancelled = true; proc.kill(); return true; } return false; }
+const generation = () => cancelGen;
+/** App closing: stop and delete the scratch audio right away (async cleanup wouldn't finish). */
+function shutdown() { cancel(); if (workDir) { try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {} workDir = null; } }
 
 /* Lyrics with line timings from LRCLIB (lrclib.net, a free open lyrics database). */
 const LRC = process.env.KP_LRCLIB || 'https://lrclib.net';
@@ -110,4 +117,4 @@ async function save(dir, name, mp3, lrc) {
   return { audio: a, lrc: l };
 }
 
-module.exports = { MODELS, ensureModel, separate, cancel, findLyrics, save };
+module.exports = { MODELS, ensureModel, separate, cancel, shutdown, generation, findLyrics, save };

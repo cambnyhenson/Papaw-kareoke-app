@@ -176,10 +176,11 @@ ipcMain.handle('made-audio', async (e, url) => { const f = await youtube.downloa
 ipcMain.handle('made-read-temp', async (_e, f) => { if (![...madeTmp].some(d => path.dirname(f) === d)) throw new Error('not a download'); return fs.readFile(f); });
 ipcMain.handle('made-separate', async (e, L, R, mode) => {
   mode = mode === 'all' ? 'all' : 'karaoke';
+  const gen = made.generation();   // if Cancel comes while the model is still downloading, nothing starts afterwards
   const need = [mode], models = {};
   for (let i = 0; i < need.length; i++) models[need[i]] = await made.ensureModel(need[i], p => ytSend(e, 'made-progress', { step: 'model', p: (i + p) / need.length }));
   const cfgs = { karaoke: made.MODELS.karaoke.cfg, all: made.MODELS.all.cfg }, t = Date.now();
-  let out; try { out = await made.separate({ mode, models, cfgs, L, R }, p => ytSend(e, 'made-progress', { step: 'separate', p })); }
+  let out; try { out = await made.separate({ mode, models, cfgs, L, R }, p => ytSend(e, 'made-progress', { step: 'separate', p }), gen); }
   catch (err) { if (err.detail) log('error', 'vocal remover output:', err.detail); throw err; }
   log('info', 'made: vocals removed in', Math.round((Date.now() - t) / 1000), 's, mode', mode, '- key', out.key, '- tempo', out.bpm);
   return out;
@@ -199,11 +200,13 @@ ipcMain.handle('made-save', async (_e, folderId, name, mp3, lrc) => {
   const root = await library.root(folderId); if (!root) throw new Error('The song drive isn’t plugged in');
   const out = await made.save(path.join(root, 'Made Karaoke'), name, mp3, lrc);
   await library.addFiles(folderId, [out.audio, out.lrc]);
-  for (const d of madeTmp) fs.rm(d, { recursive: true, force: true }).catch(() => {}); madeTmp.clear();
+  madeCleanup();
   log('info', 'made: saved', out.audio); return out.audio;
 });
-ipcMain.handle('made-cancel', () => { youtube.cancel(); return made.cancel(); });
-app.on('will-quit', () => made.cancel());   // don't leave a download running after the app closes
+const madeCleanup = () => { for (const d of madeTmp) fs.rm(d, { recursive: true, force: true }).catch(() => {}); madeTmp.clear(); };
+ipcMain.handle('made-cancel', () => { youtube.cancel(); const r = made.cancel(); madeCleanup(); return r; });
+ipcMain.handle('made-done', () => madeCleanup());   // finished or failed: drop the downloaded copy
+app.on('will-quit', () => { made.shutdown(); for (const d of madeTmp) { try { require('fs').rmSync(d, { recursive: true, force: true }); } catch {} } });   // don't leave a download running after the app closes
 ipcMain.handle('yt-cancel', () => youtube.cancel());
 const recLog = (what, p) => p.then(r => { log('info', 'recordings:', what); return r; });
 ipcMain.handle('rec-save', (_e, title, bytes, project) => recLog('saved ' + title, recs.save(title, bytes, project)));

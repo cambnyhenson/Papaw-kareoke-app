@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('api', {
   madeAlign: (lrc, env) => ipcRenderer.invoke('made-align', lrc, env),
   madeSave: (folderId, name, mp3, lrc) => ipcRenderer.invoke('made-save', folderId, name, mp3, lrc),
   madeCancel: () => ipcRenderer.invoke('made-cancel'),
+  madeDone: () => ipcRenderer.invoke('made-done'),
   onMadeProgress: cb => ipcRenderer.on('made-progress', (_e, p) => cb(p)),
   onYtStatus: cb => ipcRenderer.on('yt-status', (_e, t) => cb(t)),
   onYtProgress: cb => ipcRenderer.on('yt-progress', (_e, p) => cb(p)),     // -> Uint8Array

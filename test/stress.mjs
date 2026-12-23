@@ -3,6 +3,9 @@ import { _electron as electron } from 'playwright-core'; import fs from 'fs'; im
 const results=[]; const check=(name, ok, info)=>{ results.push(ok); console.log((ok?'PASS ':'FAIL ')+name+(info!==undefined?'  '+JSON.stringify(info):'')); };
 const lib=fs.mkdtempSync(path.join(os.tmpdir(),'kp-stress-lib-'));
 for (const f of fs.readdirSync('test/fixtures')) fs.copyFileSync(path.join('test/fixtures',f), path.join(lib,f));
+// a made-karaoke song (music + timed lyrics) too
+fs.copyFileSync('test/fixtures-made/voice-song.m4a', path.join(lib,'Test Singer - Morning Light.m4a'));
+fs.writeFileSync(path.join(lib,'Test Singer - Morning Light.lrc'), '[ti:Morning Light]\n[ar:Test Singer]\n[key:D]\n[bpm:120]\n[00:02.00]Oh the morning light\n[00:05.50]I will walk along\n[00:14.00]Hold on hold on\n');
 for (const d of ['DiscA','DiscB']) { fs.mkdirSync(path.join(lib,d)); for (const f of fs.readdirSync('test/fixtures-trim')) fs.copyFileSync(path.join('test/fixtures-trim',f), path.join(lib,d,f)); }
 const userData=fs.mkdtempSync(path.join(os.tmpdir(),'kp-'));
 const launch=()=>electron.launch({ executablePath: process.env.ELECTRON || undefined, args: ['--no-sandbox','--js-flags=--expose-gc','--use-fake-device-for-media-stream','--use-file-for-fake-audio-capture='+path.resolve('test/fake-mic-silence.wav'),'--user-data-dir='+userData,'.'] });
@@ -40,6 +43,7 @@ check('never two audio sources at once', maxSources<=1, {maxSources});
 check('memory stays flat over 48 songs (< 25 MB growth)', h1-h0 < 25e6, {startMB:+(h0/1e6).toFixed(1), endMB:+(h1/1e6).toFixed(1)});
 check('no recordings stuck waiting to save', await pg.evaluate(()=>__kp.rec.pending.length)===0);
 check('all songs marked sung', await pg.evaluate(()=>__kp.playlist().every(i=>i.played)));
+check('made-karaoke song was in the session', await pg.evaluate(()=>__kp.playlist().some(i=>/Morning Light/.test(i.name))));
 await pg.click('#btnRec');   // disarm
 await pg.evaluate(()=>{ document.getElementById('auto').checked=false; });
 

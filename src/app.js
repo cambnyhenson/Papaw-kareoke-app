@@ -508,10 +508,11 @@ async function makeKaraoke(f, name){
   try{
     const file=await window.api.madeAudio(yt.url); if(!alive()) return;
     ytUI('Reading the song…', 10);
-    const pcm=await decode44(await window.api.madeReadTemp(file)); if(!alive()) return;
-    const sep=await window.api.madeSeparate(pcm.L.buffer, pcm.R.buffer, $('ytModel').value); if(!alive()) return;
+    let pcm=await decode44(await window.api.madeReadTemp(file)); if(!alive()) return;
+    const secs=pcm.secs, sep=await window.api.madeSeparate(pcm.L.buffer, pcm.R.buffer, $('ytModel').value); pcm=null;   // let the original go before encoding
+    if(!alive()) return;
     ytUI('Looking for the lyrics…', 90);
-    const nm=splitName(name), ly=await window.api.madeLyrics(nm.artist, nm.title, pcm.secs).catch(()=>null);
+    const nm=splitName(name), ly=await window.api.madeLyrics(nm.artist, nm.title, secs).catch(()=>null);
     let body=ly&&ly.synced ? ly.synced : '', moved=0;
     if(body){ ytUI('Lining the words up with the singing…', 92); const al=await window.api.madeAlign(body, sep.env); body=al.lrc; moved=al.offset; }
     const head=`[ti:${nm.title}]\n[ar:${nm.artist}]\n[key:${sep.key||''}]\n[bpm:${sep.bpm||''}]\n[by:The Butcher Karaoke]\n`;
@@ -526,6 +527,7 @@ async function makeKaraoke(f, name){
     ytUI('✓ Made “'+name+'” '+lyr+'. Key of '+(sep.key||'?')+'. It’s in the library under Made Karaoke.', 100);
     if($('ytModal').style.display==='none') toast('Karaoke track ready: “'+name+'”', 6000);
   }catch(e){ if(!alive()) return; yt.step='name'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('make karaoke: '+m); ytUI(/Cancelled/.test(m)?'Stopped.':'Couldn’t make it: '+m, 0); }
+  finally{ window.api.madeDone().catch(()=>{}); }
 }
 $('ytGo').onclick=async()=>{
   if(yt.step==='url'){
@@ -534,7 +536,7 @@ $('ytGo').onclick=async()=>{
     try{ const i=await window.api.ytInfo(url);
       if(ticket!==yt.ticket) return;   // cancelled while it was looking
       yt.step='name'; $('ytName').value=ytName(i.title);
-      ytUI('Found: “'+i.title+'”'+(i.duration?' ('+fmt(i.duration)+')':'')+'. Check the name, then click Download.');
+      ytUI('Found: “'+i.title+'”'+(i.duration?' ('+fmt(i.duration)+')':'')+'. Check the name, then click '+(ytMode()==='make'?'Make Karaoke':'Download')+'.');
       $('ytName').focus(); $('ytName').select();
     }catch(e){ if(ticket!==yt.ticket) return; yt.step='url'; const m=errText(e); if(!/Cancelled/.test(m)) noteError('youtube lookup: '+m); ytUI(/Cancelled/.test(m)?'':'Couldn’t get that video: '+m); }
     return;

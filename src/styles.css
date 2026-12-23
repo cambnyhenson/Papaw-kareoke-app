@@ -182,3 +182,6 @@ button.btn-del:hover, button[title="Remove"]:hover, button[title="Take off this 
 .row button.hide{padding:4px 10px;font-size:14px}
 
 .ytmodes{flex-direction:column;align-items:flex-start;gap:6px}
+
+#ytModelRow select{flex:1;min-width:0;max-width:100%}
+#ytModelRow{display:flex;align-items:center;gap:8px}
